@@ -1,0 +1,796 @@
+"""JX 自动交易机器人 | Python 3.10+ | python pulse.py --help"""
+import argparse, datetime as dt, getpass, hashlib, hmac, json, logging, math, os
+import ssl
+TLS=ssl.create_default_context()
+import socket, time, urllib.parse, urllib.request, urllib.error, uuid
+from decimal import Decimal as D
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+TZ = dt.timezone(dt.timedelta(hours=8))
+LIMIT = 50.0
+def today():
+    return dt.datetime.now(TZ).date().isoformat()
+
+class Reject(Exception): pass
+class Halt(Exception): pass
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):
+        return None
+
+class API:
+    def __init__(self,mode,keys=None):
+        self.mode=mode
+        self.base='https://demo-fapi.binance.com' if mode=='demo' else 'https://fapi.binance.com'
+        self.offset=0
+        if mode!='paper':
+            self.key,self.secret=keys if keys else (getpass.getpass('API Key (hidden): ').strip(),getpass.getpass('HMAC Secret (hidden): ').strip().encode())
+            if not self.key or not self.secret: raise Halt('缺少密钥')
+    def now(self):
+        return int(time.time()*1000)+self.offset
+    def call(self,path,method='GET',signed=False,coin=False,**kw):
+        headers={}
+        if signed:
+            if self.mode=='paper': raise Halt('模拟模式禁止签名请求')
+            kw.update(timestamp=self.now(),recvWindow=5000)
+            headers['X-MBX-APIKEY']=self.key
+        query=urllib.parse.urlencode(kw)
+        if signed:
+            query+='&signature='+hmac.new(self.secret,query.encode(),hashlib.sha256).hexdigest()
+        url=self.base+'/fapi/'+(path if '/' in path else 'v1/'+path)
+        if coin:
+            if signed: raise Halt('币本位只读')
+            url='https://dapi.binance.com/dapi/v1/'+path
+        req=urllib.request.Request(url+'?'+query,headers=headers,method=method)
+        try:
+            if signed:
+                opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=TLS))
+                response=opener.open(req,timeout=6)
+            else:
+                response=urllib.request.urlopen(req,timeout=6,context=TLS)
+            with response as resp:
+                return json.load(resp)
+        except urllib.error.HTTPError as e:
+            if e.code in (418,429): raise Halt('请求限频，停止并核查持仓') from None
+            try: code=json.loads(e.read()).get('code')
+            except Exception: code=None
+            raise Reject(code) from None
+    def auth(self,path,method='GET',**kw):
+        return self.call(path,method,True,**kw)
+    def sync(self):
+        t=int(time.time()*1000)
+        self.offset=self.call('time')['serverTime']-(t+int(time.time()*1000))//2
+    def balance(self):
+        u=next(x for x in self.auth('v3/balance') if x['asset']=='USDT')
+        self.alias=u.get("accountAlias")
+        return float(u['balance']), float(u['availableBalance'])
+    def positions(self):
+        return [p for p in self.auth('v3/positionRisk') if float(p['positionAmt'])]
+    def clean(self):
+        if self.auth('positionSide/dual')['dualSidePosition'] is not True:
+            raise Halt('请使用专用双向持仓账户')
+        allowed={p['symbol']:p for p in holdings(getattr(self,'st',{}))}
+        rows=self.positions()
+        if len(rows)!=len(allowed) or self.auth('openOrders'):
+            raise Halt('账户仓位或挂单不匹配')
+        for r in rows:
+            p=allowed.get(r['symbol'])
+            if not p or r['positionSide']!=params(p)['positionSide'] or abs(D(r['positionAmt']))!=D(p['q']):
+                raise Halt('存在未管理仓位')
+        if set(allowed)!={r['symbol'] for r in rows}:raise Halt('持仓合约不符')
+        expected={(p['symbol'],p['tag']+k) for p in allowed.values() for k in ('sl','tp')}
+        actual={(o['symbol'],o['clientAlgoId']) for o in self.auth('openAlgoOrders')}
+        if actual!=expected:raise Halt('保护单数量或归属不符')
+    def mark(self,s):
+        x=self.call('premiumIndex',symbol=s)
+        if abs(self.now()-int(x['time']))>12000: raise ValueError('标记价格过期')
+        return float(x['markPrice'])
+
+def ema(a,n):
+    z=a[0]
+    for v in a[1:]: z+=(v-z)*2/(n+1)
+    return z
+
+from concurrent.futures import ThreadPoolExecutor
+import csv, threading
+from collections import deque
+
+def universe(info):
+    return {m['symbol']:m for m in info['symbols'] if m.get('contractStatus',m.get('status'))=='TRADING'}
+
+def eligible(group,m):
+    return (group=='UM' and m['quoteAsset']==m['marginAsset']=='USDT'
+            and m['contractType'] in ('PERPETUAL','TRADIFI_PERPETUAL'))
+
+def metrics(one,five,quarter):
+    closes=[[r[4] for r in a] for a in (one,five,quarter)]
+    a,b,c=closes
+    fast,b9,b21,c9,c21=ema(a,9),ema(b,9),ema(b,21),ema(c,9),ema(c,21)
+    delta=[y-x for x,y in zip(a[-15:-1],a[-14:])]
+    rsi=100*sum(max(0,x) for x in delta)/(sum(map(abs,delta)) or 1) if any(delta) else 50
+    vol=sum(x[5] for x in one[-21:-1])
+    ratio=20*one[-1][5]/vol if vol else 0
+    atr=sum(max(x[2]-x[3],abs(x[2]-p[4]),abs(x[3]-p[4]))
+            for p,x in zip(five[-15:-1],five[-14:]))/14
+    gap=max(.006,1.25*atr/a[-1])
+    score=min(ratio,5)+100*(abs(b9/b21-1)+abs(c9/c21-1))
+    side=0
+    for d in (1,-1):
+        if (ratio>=1.3 and gap<=.025 and abs(a[-1]/fast-1)<=.015
+            and d*c[-1]>d*c9>d*c21 and d*b[-1]>d*b9>d*b21
+            and d*a[-1]>max(d*x[2 if d==1 else 3] for x in one[-6:-1])):
+            side=d
+    return dict(close=a[-1],ema9_1m=fast,rsi14_1m=rsi,volume_ratio=ratio,
+                ema9_5m=b9,ema21_5m=b21,atr14_5m=atr,ema9_15m=c9,ema21_15m=c21,
+                score=score,side=side,gap=gap)
+
+def signal(*args):
+    v=metrics(*args)
+    if v['side']: return v['side'],v['gap']
+
+def extend(old,one,n,end):
+    # Only aggregate consecutive, fully closed one-minute candles.
+    if not old: return
+    period=n*60000
+    start=int(old[-1][6])+1
+    target=end//period*period
+    if start>target or start<one[0][0]: return
+    out=old.copy()
+    for t in range(start,target,period):
+        a=[x for x in one if t<=x[0]<t+period]
+        if len(a)!=n: return
+        out.append([t,a[0][1],max(x[2] for x in a),min(x[3] for x in a),
+                    a[-1][4],sum(x[5] for x in a),t+period-1])
+    return out[-79:]
+
+import queue
+class Session:
+    def __init__(self):
+        self.commands=queue.Queue()
+        self.progress=None
+        self.prices={}
+        self.pending=set()
+    def prices_loop(self,api,stop):
+        while not stop.is_set():
+            try:
+                raw=api.call('v2/ticker/price')
+                self.prices={r['symbol']:(float(r['price']),time.time()) for r in raw}
+            except Halt:
+                (ROOT/'PAUSE').touch()
+                logging.error('行情请求限频，已暂停新开仓')
+                return
+            except Exception:pass
+            stop.wait(5)
+
+def summary(events):
+    done=[v['net'] for v in events if v.get('net') is not None]
+    return sum(done),sum(v>0 for v in done)/len(done)*100 if done else None,len(done)
+
+def update_quote(p,mark,row=None):
+    q=float(p['q'])
+    entry=float(p['entry'])
+    margin=float((row or {}).get('positionInitialMargin') or 0) or entry*q/p['lev']
+    pnl=float((row or {}).get('unRealizedProfit',p['d']*q*(mark-entry)))
+    p.update(mark=mark,margin_used=margin,pnl=pnl,roe=100*pnl/margin,quoted=time.time())
+
+def trade_record(p,exit_price,net,reason):
+    return dict(tag=p['tag'],symbol=p['symbol'],d=p['d'],q=p['q'],entry=p['entry'],
+                opened=p.get('opened'),closed=time.time(),exit=exit_price,net=net,reason=reason,
+                open_id=p.get('open_id'),exit_id=p.get('exit_id'))
+
+def reconcile(api,r):
+    if not r.get('open_id'):return False
+    trades=api.auth('userTrades',symbol=r['symbol'],limit=1000)
+    side='LONG' if r['d']==1 else 'SHORT'
+    rows=sorted([x for x in trades if x['positionSide']==side and x['symbol']==r['symbol']],key=lambda t:int(t['id']))
+    first=[x for x in rows if str(x['orderId'])==str(r['open_id'])]
+    qty=D(r['q'])
+    if sum(D(x['qty']) for x in first)!=qty:return False
+    end=[]
+    for x in rows:
+        if int(x['id'])<=int(first[-1]['id']):continue
+        if x['side']==first[0]['side']:return False
+        if r.get('exit_id') and str(x['orderId'])!=str(r['exit_id']):return False
+        end.append(x)
+        if sum(D(t['qty']) for t in end)>=qty:break
+    if sum(D(x['qty']) for x in end)!=qty:return False
+    if any(x['commissionAsset']!='USDT' and D(x['commission'])!=0 for x in first+end):return False
+    fees=sum(D(x['commission']) for x in first+end)
+    r.update(exit=float(sum(D(x['price'])*D(x['qty']) for x in end)/qty),
+             net=float(sum(D(x['realizedPnl']) for x in end)-fees),fees=float(fees),
+             opened=int(first[0]['time'])/1000,closed=int(end[-1]['time'])/1000)
+    return True
+
+def append_record(st,record):
+    history=st.setdefault('history',[])
+    if not any(x['tag']==record['tag'] for x in history):history.append(record)
+
+def paper_close(m,p,mark,reason):
+    fill=mark*(1-p['d']*.0005)
+    change=float(p['q'])*(p['d']*(fill-p['entry'])-.0005*(fill+p['entry']))
+    st=m.st
+    remaining=[v for v in holdings(st) if v['tag']!=p['tag']]
+    append_record(st,trade_record(p,fill,change,reason))
+    settle(st,st['balance']+change)
+    store_positions(st,remaining)
+    save(m.file,st)
+
+def manual(m,tag,expires):
+    p=next((x for x in holdings(m.st) if x['tag']==tag),None)
+    if p is None or time.monotonic()>expires:raise Halt('仓位已变化或操作超时')
+    if m.mode=='paper':
+        paper_close(m,p,m.mark(p['symbol']),'手动')
+        return
+    if p['phase']!='protected' or p.get('manual_pending'):raise Halt('状态未确认，请到币安核查')
+    row=owned(m,p)
+    if not row or abs(D(row['positionAmt']))!=D(p['q']) or time.monotonic()>expires:raise Halt('交易所仓位变化或超时')
+    p['manual_pending']=True
+    save(m.file,m.st)
+    response=m.auth('order','POST',**params(p,True),type='MARKET',quantity=p['q'],
+                    newOrderRespType='RESULT',newClientOrderId=p['tag']+'manual')
+    if response.get('status')!='FILLED' or D(response['executedQty'])!=D(p['q']):raise Halt('手动平仓未确认')
+    p['exit_id']=response['orderId']
+    save(m.file,m.st)
+    monitor(m,m.st)
+
+def commands(session,team):
+    while not session.commands.empty():
+        file,tag,expiry=session.commands.get()
+        try:
+            m=next(x for x in team if x.file==file)
+            manual(m,tag,expiry)
+            logging.info('账户 %d 手动平仓已处理，核对持仓与历史记录',m.num)
+        except Exception as e:
+            (ROOT/'PAUSE').touch()
+            logging.error('平仓未确认，已暂停开仓，请核查交易所仓位和保护单 %s',type(e).__name__)
+        finally:session.pending.discard(tag)
+
+
+class Scanner:
+    def __init__(self,api):
+        self.api=api
+        self.cache={}
+        self.times=deque()
+        self.lock=threading.Lock()
+        self.stop=threading.Event()
+        self.result=None
+        self.failed=False
+    def fetch(self,g,s,n,end):
+        while True:
+            if self.stop.is_set(): raise Halt('扫描停止')
+            with self.lock:
+                now=time.monotonic()
+                while self.times and self.times[0]<now-60.1: self.times.popleft()
+                if len(self.times)<1600:
+                    self.times.append(now)
+                    break
+            time.sleep(.2)
+        data=self.api.call('klines',coin=g=='CM',symbol=s,interval=str(n)+'m',limit=79,endTime=end-1)
+        a=[list(map(float,x[:7])) for x in data if x[6]<end]
+        if len(a)<60: raise ValueError('history')
+        if a[-1][6]+1!=end//(60000*n)*(60000*n) or any(y[0]-x[0]!=n*60000 for x,y in zip(a,a[1:])):
+            raise ValueError('stale')
+        return a
+    def inspect(self,job):
+        g,s,m,end=job
+        row=dict(market=g,symbol=s,contract=m['contractType'],margin=m['marginAsset'],
+                 eligible=eligible(g,m),end_ms=end,status='ok')
+        try:
+            one=self.fetch(g,s,1,end)
+            key=(g,s)
+            longer=[extend(old,one,n,end) or self.fetch(g,s,n,end)
+                    for old,n in zip(self.cache.get(key,(None,None)),(5,15))]
+            self.cache[key]=longer
+            row.update(metrics(one,*longer))
+            if one[-1][5]<=0: row['side']=0
+        except Halt:
+            self.stop.set()
+            raise
+        except Exception as e:
+            row['status']=str(e) if isinstance(e,(Reject,ValueError)) else type(e).__name__
+            if not row['status']: row['status']='invalid'
+        return row
+    def cycle(self,end):
+        jobs=[]
+        if self.stop.is_set(): return
+        for g in ('UM','CM'):
+            info=self.api.call('exchangeInfo',coin=g=='CM')
+            jobs.extend((g,s,m,end) for s,m in universe(info).items())
+        logging.info("正在扫描 %d 个合约，首次加载需要几分钟",len(jobs))
+        with ThreadPoolExecutor(max_workers=18) as workers:
+            from concurrent.futures import as_completed
+            session=getattr(self,'session',None)
+            start=time.monotonic()
+            if session:session.progress=(0,len(jobs),start,0)
+            tasks={workers.submit(self.inspect,job):i for i,job in enumerate(jobs)}
+            rows=[None]*len(jobs)
+            for count,f in enumerate(as_completed(tasks),1):
+                rows[tasks[f]]=f.result()
+                if session:session.progress=(count,len(jobs),start,time.monotonic()-start)
+        if not rows: raise ValueError('empty market')
+        keys=list(dict.fromkeys(k for r in rows for k in r))
+        path=ROOT/(self.api.mode+'_scan.csv')
+        tmp=path.with_suffix('.tmp')
+        with tmp.open('w',encoding='utf-8-sig',newline='') as f:
+            w=csv.DictWriter(f,fieldnames=keys)
+            w.writeheader()
+            w.writerows(rows)
+        try: tmp.replace(path)
+        except PermissionError: logging.warning('请关闭 Excel 以便刷新扫描表')
+        picks=[(r,j[2]) for r,j in zip(rows,jobs) if r.get('side') and r['eligible']]
+        picks.sort(key=lambda item:-item[0]['score'])
+        ok=sum(r['status']=='ok' for r in rows)
+        logging.info('全市场 %d | 已算 %d | 数据异常 %d | 可交易信号 %d | 用时 %.1fs',
+                     len(rows),ok,len(rows)-ok,len(picks),(self.api.now()-end)/1000)
+        if ok<len(rows)*.90:
+            logging.warning('未开仓 · 有效数据不足 90%%（%d/%d），检查网络或合约休市情况',ok,len(rows))
+            picks=[]
+        elif self.api.mode=='paper' and self.api.now()-end>=55000:
+            end,picks=self.recheck(rows,jobs)
+        if not picks and ok>=len(rows)*.90:logging.info('未开仓 · 暂无同时满足趋势、放量和突破的合约')
+        self.result=(end,picks)
+    def recheck(self,rows,jobs):
+        now=self.api.now()
+        if now%60000>=50000 or now%60000<1800:
+            self.stop.wait(((60000-now%60000)%60000 if now%60000>=50000 else -now%60000)/1000+1.9)
+        end=self.api.now()//60000*60000
+        ranked=sorted([(r,j) for r,j in zip(rows,jobs) if r['eligible'] and r['status']=='ok'],
+                      key=lambda x:(bool(x[0]['side']),x[0]['score']),reverse=True)
+        jobs=[(*j[:3],end) for r,j in ranked[:24]]
+        logging.info('模拟盘 · 整轮超时，重新获取 %d 个候选的已收盘 K 线',len(jobs))
+        with ThreadPoolExecutor(max_workers=10) as w:
+            fresh=list(w.map(self.inspect,jobs))
+        picks=[(r,j[2]) for r,j in zip(fresh,jobs) if r.get('side') and r['status']=='ok']
+        logging.info('模拟复核 · 最新信号 %d 个',len(picks))
+        return end,sorted(picks,key=lambda x:-x[0]['score'])
+    def loop(self):
+        prev=0
+        while not self.stop.is_set():
+            now=self.api.now()
+            end=now//60000*60000
+            if end<=prev or now-end<1800:
+                self.stop.wait(.4)
+                continue
+            prev=end
+            try: self.cycle(end)
+            except Halt as exc:
+                if str(exc)=="扫描停止": return
+                self.failed=True
+                logging.error('触发限频，暂停新开仓，检查账户后重启')
+                return
+            except Exception as e:
+                logging.error('全市场扫描失败 %s，本轮不下单',type(e).__name__)
+
+def choose(api,budget,result,cfg=None):
+    end,picks=result
+    from collections import Counter
+    reasons=Counter()
+    for row,meta in picks:
+        if not 0<=api.now()-end<55000:
+            reasons['行情已超过55秒']+=1
+            break
+        s=row['symbol']
+        t=api.call('ticker/bookTicker',symbol=s)
+        bid,ask=float(t['bidPrice']),float(t['askPrice'])
+        if not 0<bid<=ask<=bid*1.001: reasons['点差过大']+=1; continue
+        price=ask if row['side']==1 else bid
+        if abs(price/row['close']-1)>.002: reasons['偏离收盘价']+=1; continue
+        if api.mode=='paper': price*=1+row['side']*.0005
+        p=plan(meta,price,row['side'],row['gap'],budget)
+        if p:
+            if cfg:
+                f=next(x for x in meta['filters'] if x['filterType']=='PRICE_FILTER')
+                p.update(type=cfg.kind,target=cfg.target,tick=f['tickSize'],
+                         minPrice=f['minPrice'],maxPrice=f['maxPrice'])
+                set_target(p)
+            return p
+        reasons['下单额、步长或风险限制']+=1
+    if reasons:logging.info('未开仓 · '+' / '.join('%s %d 个'%(k,v) for k,v in reasons.items()))
+
+def floor_step(x,k):
+    return (D(str(x))//k)*k
+
+def plan(meta,price,d,gap,risk):
+    f={x['filterType']:x for x in meta['filters']}
+    lot=[f['LOT_SIZE'],f['MARKET_LOT_SIZE']]
+    step=max(D(x['stepSize']) for x in lot)
+    tick=D(f['PRICE_FILTER']['tickSize'])
+    q=floor_step(min(15,risk/(gap+.003))/price,step)
+    if not q or any(not D(x['minQty'])<=q<=D(x['maxQty']) for x in lot): return
+    if float(q)*price<float(f['MIN_NOTIONAL']['notional'])*1.02: return
+    sl=floor_step(price*(1-d*gap),tick)
+    tp=floor_step(price*(1+d*2*gap),tick)
+    if not d*(price-float(sl))>0 or d*(float(tp)-price)<=0: return
+    if float(q)*(abs(price-float(sl))+.0025*price)>risk: return
+    return dict(symbol=meta['symbol'],d=d,q=format(q,'f'),sl=format(sl,'f'),tp=format(tp,'f'),
+                entry=price,tag='jx'+uuid.uuid4().hex[:18],phase='pending')
+
+def save(file,state):
+    temp=file.with_suffix('.tmp')
+    with temp.open('w',encoding='utf8') as h:
+        json.dump(state,h)
+        h.flush()
+        os.fsync(h.fileno())
+    temp.replace(file)
+
+def holdings(st):
+    return ([st['pos']] if st.get('pos') else [])+st.get('additional',[])
+
+def store_positions(st,items):
+    st.update(pos=items[0] if items else None,additional=items[1:])
+
+def reserved(st):
+    return sum(float(p['q'])*(abs(float(p['entry'])-float(p['sl']))+.003*float(p['entry'])) for p in holdings(st))
+
+def risk(st,cfg=None):
+    cfg=cfg or Settings()
+    if st['losses']>=3:return 0.
+    used=reserved(st)
+    remaining=cfg.day_limit-max(0,st['start']-st['balance'])-used
+    return max(0.,min(cfg.budget,remaining,st['balance']-used))
+
+def settle(st,balance):
+    pnl=balance-st['balance']
+    st.update(balance=balance,losses=st['losses']+1 if pnl<0 else 0,
+              pos=None,cool=time.time()+900)
+    logging.info('平仓 %+.4f U | 余额 %.4f U',pnl,balance)
+
+def paper_result(p,mark):
+    d=p['d']
+    if d*(mark-float(p['sl']))<=0 or d*(mark-float(p['tp']))>=0:
+        fill=mark*(1-d*.0005)
+        return float(p['q'])*(d*(fill-p['entry'])-.0005*(fill+p['entry']))
+
+def params(p,close=False):
+    return dict(symbol=p['symbol'],positionSide='LONG' if p['d']==1 else 'SHORT',
+                side='BUY' if (p['d']==1)!=close else 'SELL')
+
+def owned(api,p):
+    rows=[r for r in api.positions() if r["symbol"]==p["symbol"]]
+    if not rows: return None
+    if len(rows)!=1 or rows[0]['symbol']!=p['symbol'] or rows[0]['positionSide']!=params(p)['positionSide']:
+        raise Halt('仓位不匹配，需人工检查')
+    if abs(D(rows[0]['positionAmt']))>D(p['q']): raise Halt('仓位超过预期，需检查')
+    return rows[0]
+
+def emergency(api,p):
+    row=owned(api,p)
+    if row:
+        api.auth('order','POST',**params(p,True),type='MARKET',
+                 quantity=format(abs(D(row['positionAmt'])),'f'),newOrderRespType='RESULT',
+                 newClientOrderId=p['tag']+'exit')
+        logging.warning('已请求紧急平仓，请核对成交及剩余挂单')
+    raise Halt('交易状态异常，禁止再入场。立即在币安检查持仓、成交和条件单')
+
+def guards(api,p):
+    return [o for o in api.auth('openAlgoOrders',symbol=p['symbol'])
+            if o['clientAlgoId'] in (p['tag']+'sl',p['tag']+'tp')]
+
+def setup(api,p):
+    s=p['symbol']
+    try: api.auth('marginType','POST',symbol=s,marginType=p.get('margin','ISOLATED'))
+    except Reject as exc:
+        if exc.args!=(-4046,): raise
+    if int(api.auth('leverage','POST',symbol=s,leverage=p.get('lev',3))['leverage'])!=p.get('lev',3):
+        raise Halt('杠杆不匹配')
+
+def enter(api,p,prepared=False):
+    if not prepared:setup(api,p)
+    s=p['symbol']
+    if abs(api.mark(s)/p['entry']-1)>.0015: raise Halt('价格变化过大，未开仓')
+    try:
+        res=api.auth('order','POST',**params(p),quantity=p['q'],type='MARKET',
+                     newClientOrderId=p['tag'],newOrderRespType='RESULT')
+        if res['status']!='FILLED' or D(res['executedQty'])!=D(p['q']): raise Halt('成交异常')
+        avg=float(res['avgPrice'])
+        if abs(avg/p['entry']-1)>.002: raise Halt('滑点过大')
+        p.update(entry=avg,open_id=res.get('orderId'))
+        if 'type' in p:set_target(p)
+        for k,typ in [('sl','STOP_MARKET'),('tp','TAKE_PROFIT_MARKET')]:
+            api.auth('algoOrder','POST',**params(p,True),algoType='CONDITIONAL',
+                     type=typ,triggerPrice=p[k],workingType='MARK_PRICE',
+                     closePosition='true',clientAlgoId=p['tag']+k)
+        if len(guards(api,p))!=2: raise Halt('保护单未确认')
+        p['phase']='protected'
+    except BaseException:
+        logging.error('开仓或保护单状态异常，尝试核对并紧急平仓')
+        time.sleep(1)
+        emergency(api,p)
+
+def monitor(api,st):
+    items=holdings(st)
+    if not items:return
+    if api.mode=='paper':
+        for p in items:
+            mark=api.mark(p['symbol'])
+            update_quote(p,mark)
+            if paper_result(p,mark) is not None:
+                paper_close(api,p,mark,'止盈' if p['d']*(mark-float(p['tp']))>=0 else '止损')
+        save(api.file,st)
+        return
+    positions=api.positions()
+    closed=[]
+    failures=[]
+    for p in items:
+        if p['phase']!='protected':
+            failures.append(p['symbol'])
+            continue
+        try:
+            rows=[r for r in positions if r['symbol']==p['symbol']]
+            if rows:
+                if len(rows)!=1 or rows[0]['positionSide']!=params(p)['positionSide'] or abs(D(rows[0]['positionAmt']))!=D(p['q']):
+                    raise Halt('持仓不一致')
+                if p.get('manual_pending'):raise Halt('平仓状态未核实')
+                if len(guards(api,p))!=2:emergency(api,p)
+                if rows[0].get('markPrice'):update_quote(p,float(rows[0]['markPrice']),rows[0])
+                continue
+            time.sleep(.4)
+            if owned(api,p):raise Halt('持仓状态不一致')
+            for o in guards(api,p):
+                api.auth('algoOrder','DELETE',algoId=o['algoId'])
+            closed.append(p)
+        except Exception:
+            failures.append(p['symbol'])
+    if closed:
+        balance,free=api.balance()
+        remaining=[p for p in items if p not in closed]
+        for p in closed:
+            rec=trade_record(p,None,None,'手动' if p.get('exit_id') else '已平仓')
+            append_record(st,rec)
+        settle(st,balance)
+        store_positions(st,remaining)
+        st.update(wallet=balance,free=free,updated=time.time())
+        save(api.file,st)
+    save(api.file,st)
+    if failures:raise Halt('请核查仓位和保护单 '+','.join(failures))
+
+from dataclasses import dataclass
+@dataclass(frozen=True)
+class Settings:
+    margin:str='ISOLATED'
+    lev:int=3
+    kind:str='auto'
+    target:float=0
+    daily:float=0
+    slots:int=1
+    budget:float=.25
+    day_limit:float=1.
+    def __post_init__(self):
+        if type(self.slots)!=int or not 1<=self.slots<=10:raise ValueError('持仓上限应为 1 至 10')
+        if not (0<self.budget<=self.day_limit and math.isfinite(self.day_limit)):raise ValueError('需满足 0 < 单笔风险 ≤ 每日亏损预算')
+        if self.margin not in ('ISOLATED','CROSSED') or type(self.lev)!=int or not 0<=self.lev<=125:raise ValueError('倍数或仓位无效')
+        if self.kind not in ('auto','pct','usdt') or not math.isfinite(self.target) or self.target<0:raise ValueError('止盈无效')
+        if self.kind!='auto' and self.target<=0:raise ValueError('止盈必须大于零')
+        if self.kind=='pct' and self.target>=100:raise ValueError('价格幅度应小于100%')
+        if not math.isfinite(self.daily) or self.daily<0:raise ValueError('日盈利目标不能为负数')
+
+def set_target(p):
+    if p['type']=='auto':return
+    avg=D(str(p['entry']))
+    amount=D(str(p['target']))
+    dist=amount/D(p['q']) if p['type']=='usdt' else avg*amount/100
+    tick=D(p['tick'])
+    value=avg+p['d']*dist
+    if value<=0: raise ValueError('目标价格无效')
+    target=floor_step(value,tick)
+    if p['d']==1 and target<value:target+=tick
+    if not D(p['minPrice'])<=target<=D(p['maxPrice']) or target<=0:raise ValueError('目标超出价格限制')
+    p['tp']=format(target,'f')
+
+def configure(api,p,cfg):
+    held=holdings(api.st)
+    if len(held)>=cfg.slots or any(t['symbol']==p['symbol'] for t in held):raise Halt('已达持仓上限或重复合约')
+    free=api.st['balance']-sum(float(t['q'])*t['entry']*(1/t['lev']+.003) for t in held)
+    lev,mm=cfg.lev or 125,.005
+    if api.mode!='paper':
+        api.sync()
+        api.clean()
+        balance,free=api.balance()
+        if abs(api.st['balance']-balance)>.01:raise Halt('账户余额发生变化')
+        amount=D(p['q'])*D(str(p['entry']))
+        rows=api.auth('leverageBracket',symbol=p['symbol'])
+        b=next(b for x in rows if x['symbol']==p['symbol'] for b in x['brackets']
+               if D(str(b['notionalFloor']))<=amount<D(str(b['notionalCap'])))
+        maximum=int(b['initialLeverage'])
+        lev=min(cfg.lev or maximum,maximum)
+        mm=float(b['maintMarginRatio'])
+    p.update(margin=cfg.margin,lev=lev)
+    if free<float(p['q'])*p['entry']*(1/lev+.003):raise Halt('可用保证金不足')
+    if cfg.margin=='ISOLATED' and abs(float(p['sl'])/p['entry']-1)+mm+.003>=1/lev:
+        raise Halt('逐仓止损距离超出估算强平缓冲，跳过')
+    if api.mode!='paper':setup(api,p)
+    return True
+
+def ready(st,cfg):
+    return (len(holdings(st))<cfg.slots and risk(st,cfg)>0 and time.time()>=st['cool']
+            and (not cfg.daily or st['balance']-st['start']+1e-9<cfg.daily))
+
+def batch(pool,team,fn):
+    tasks=[pool.submit(fn,m) for m in team]
+    ok=True
+    for m,f in zip(team,tasks):
+        try:f.result()
+        except Exception as e:
+            logging.error('账户 %s 操作异常 %s，核查持仓与挂单',m.num,str(e) if isinstance(e,(Halt,Reject)) else type(e).__name__)
+            ok=False
+    return ok
+
+def send(m,p):
+    p['opened']=time.time()
+    store_positions(m.st,holdings(m.st)+[p])
+    save(m.file,m.st)
+    if m.mode!='paper':enter(m,p,True)
+    else:p['phase']='paper'
+    save(m.file,m.st)
+    if m.mode!='paper':
+        b,free=m.balance()
+        m.st.update(balance=b,wallet=b,free=free,updated=time.time())
+    save(m.file,m.st)
+    logging.info('账户 %d 已开 %s %s %s %sx | 止盈 %s 止损 %s',m.num,p['symbol'],'多' if p['d']==1 else '空',p['margin'],p['lev'],p['tp'],p['sl'])
+
+def execute(pool,team,proto,cfg,cancel):
+    orders={m:dict(proto,tag='jx'+uuid.uuid4().hex[:18]) for m in team}
+    if any(len(holdings(m.st))>=cfg.slots or any(x['symbol']==proto['symbol'] for x in holdings(m.st)) for m in team):return
+    if any('start' in m.st and not ready(m.st,cfg) for m in team):return
+    if not batch(pool,team,lambda m:configure(m,orders[m],cfg)):return
+    if cancel():
+        logging.info('未开仓 · 预检后信号过期或已暂停')
+        return
+    if not batch(pool,team,lambda m:send(m,orders[m])):
+        (ROOT/'PAUSE').touch()
+        logging.error('可能部分成交，已暂停全部新开仓。必须逐户核对，未自动回滚。')
+
+def check(m):
+    monitor(m,m.st)
+    if not m.st['pos']:save(m.file,m.st)
+
+def run(mode,keys=None,stop=None,cfg=None,report=None,session=None):
+    stop=stop or threading.Event()
+    if mode not in ('live','demo','paper') or not keys:raise Halt('缺少账户')
+    with socket.socket() as lock:
+        lock.bind(('127.0.0.1',49371))
+        team=[]
+        for i,k in enumerate(keys,1):
+            m=API(mode,k)
+            m.num=i
+            m.sync()
+            if mode=='paper':b,alias=LIMIT,'paper'+str(i)
+            else:
+                b,free=m.balance()
+                logging.info('账户 %d · USDT 钱包 %.4f  可用 %.4f',i,b,free)
+                alias=m.alias
+                if not alias:raise Halt('无法识别账户')
+            ident=hashlib.sha256(alias.encode()).hexdigest()[:20]
+            m.file=ROOT/(mode+'_'+ident+'.json')
+            if any(m.file==x.file for x in team):raise Halt('同一账户不能重复加入')
+            if m.file.exists():m.st=json.loads(m.file.read_text())
+            else:
+                if mode=='live' and b>50.01:raise Halt('每户首次实盘余额限50 U')
+                m.st=dict(day=today(),start=b,balance=b,pos=None,cool=0,losses=0,minute=0)
+            if mode!='paper':
+                if m.st['pos']:
+                    if any(p['phase']!='protected' for p in holdings(m.st)):(ROOT/'PAUSE').touch()
+                else:
+                    m.clean()
+                    if abs(m.st['balance']-b)>.01:raise Halt('余额变动，请核实账户')
+            if mode!='paper':m.st.update(wallet=b,free=free,updated=time.time())
+            save(m.file,m.st)
+            team.append(m)
+        if report:report([m.file for m in team])
+        scanner=Scanner(team[0])
+        scanner.session=session or Session()
+        prices=threading.Thread(target=scanner.session.prices_loop,args=(team[0],scanner.stop),daemon=True)
+        prices.start()
+        thread=threading.Thread(target=scanner.loop,daemon=True)
+        thread.start()
+        try:
+            with ThreadPoolExecutor(max_workers=len(team)) as pool:
+                drive(team,pool,scanner,stop,cfg or Settings())
+        finally:
+            scanner.stop.set()
+            thread.join()
+            prices.join()
+            for m in team:m.key=m.secret=None
+
+def drive(team,pool,scanner,stop,cfg):
+    api=team[0]
+    last=0
+    refresh_at=time.monotonic()+30
+    next_watch=0
+    sync_trades=0
+    pause=ROOT/'PAUSE'
+    while not stop.is_set():
+        commands(scanner.session,team)
+        if api.mode!='paper' and time.monotonic()>=sync_trades:
+            for m in team:
+                records=[r for r in m.st.get('history',[]) if r['net'] is None and r.get('open_id') and r.get('attempts',0)<10]
+                if records:
+                    rec=records[-1]
+                    rec['attempts']=rec.get('attempts',0)+1
+                    try:reconcile(m,rec)
+                    except Exception:logging.warning('成交明细暂未同步，请核查交易所')
+                    save(m.file,m.st)
+            sync_trades=time.monotonic()+15
+        if api.mode!='paper' and time.monotonic()>=refresh_at:
+            def sync_balance(m):
+                b,free=m.balance()
+                m.st.update(wallet=b,free=free,updated=time.time())
+                save(m.file,m.st)
+            if not batch(pool,team,sync_balance):pause.touch()
+            refresh_at=time.monotonic()+30
+        active=[m for m in team if holdings(m.st)]
+        if active and time.monotonic()>=next_watch:
+            if not batch(pool,active,check):pause.touch()
+            next_watch=time.monotonic()+4
+            sync_trades=min(sync_trades,time.monotonic()+2) if any(m.st.get("history") and m.st["history"][-1]["net"] is None for m in active) else sync_trades
+        if scanner.failed and active:
+            pause.touch()
+            stop.wait(1)
+            continue
+        result=scanner.result
+        if scanner.failed:raise Halt('行情扫描已停止，请检查限频')
+        if not result or result[0]<=last:
+            stop.wait(.7)
+            continue
+        last=result[0]
+        if last//60000<=max(m.st['minute'] for m in team):continue
+        for m in team:
+            s=m.st
+            if s['day']!=today():s.update(day=today(),start=s['balance'],losses=0)
+            s['minute']=last//60000
+            save(m.file,s)
+        if pause.exists() or not all(ready(m.st,cfg) for m in team):
+            why=['手动暂停'] if pause.exists() else []
+            for m in team:
+                v=m.st
+                if v['cool']>time.time():why.append('冷却剩余 %d 秒'%math.ceil(v['cool']-time.time()))
+                if len(holdings(v))>=cfg.slots:why.append('已达每户持仓上限')
+                if risk(v,cfg)<=0:why.append('风险预算不足或连续亏损')
+                if cfg.daily and v['balance']-v['start']+1e-9>=cfg.daily:why.append('当日盈利已达标')
+            logging.info('未开仓 · '+' / '.join(dict.fromkeys(why)))
+            continue
+        try:
+            excluded={p['symbol'] for m in team for p in holdings(m.st)}
+            options=[item for item in result[1] if item[0]['symbol'] not in excluded]
+            if result[1] and not options:logging.info('候选合约已有持仓，跳过重复开仓')
+            p=choose(api,min(risk(m.st,cfg) for m in team),(last,options),cfg)
+            if p:
+                execute(pool,team,p,cfg,lambda:stop.is_set() or pause.exists() or api.now()-last>=55000 or scanner.failed)
+        except (Reject,OSError,ValueError) as e:
+            logging.warning('本轮跳过，检查行情及目标参数 %s',type(e).__name__)
+
+def read_balances(mode,keys):
+    if mode not in ('live','demo'):raise Halt('请选择币安测试网或真实交易')
+    results=[]
+    aliases=set()
+    for key in keys:
+        api=API(mode,key)
+        try:
+            api.sync()
+            wallet,free=api.balance()
+            if not api.alias or api.alias in aliases:raise Halt('账户重复或无标识')
+            aliases.add(api.alias)
+            results.append((wallet,free))
+        finally:api.key=api.secret=None
+    return results
+
+def rehearsal():
+    # Independent synthetic candles. Never touches user state or any endpoint.
+    reports=[]
+    for d in (1,-1):
+        bars=[]
+        for i in range(79):
+            v=1+i*d*.0005
+            bars.append([i,v,v+.0002,v-.0002,v,45 if i==78 else 20,i])
+        sig=signal(bars,bars,bars)
+        if not sig or sig[0]!=d:raise Halt('指标自检未通过')
+        meta=dict(symbol='DEMO',filters=[dict(filterType=t,minQty='1',maxQty='100000',stepSize='1')
+            for t in ('LOT_SIZE','MARKET_LOT_SIZE')]+[dict(filterType='MIN_NOTIONAL',notional='5'),
+            dict(filterType='PRICE_FILTER',tickSize='0.000001')])
+        p=plan(meta,bars[-1][4],d,sig[1],.25)
+        if not p:raise Halt('仓位自检失败')
+        pnl=paper_result(p,float(p['tp' if d==1 else 'sl']))
+        if pnl is None or d*pnl<=0:raise Halt('模拟平仓自检失败')
+        reports.append('%s   入场 %.4f    %s   %+.4f U'%('多单' if d==1 else '空单',p['entry'],'止盈' if d==1 else '止损',pnl))
+    return reports

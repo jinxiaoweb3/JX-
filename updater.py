@@ -1,0 +1,136 @@
+"""JX 自动交易机器人 · updates use public GitHub releases, never trading credentials."""
+from pathlib import Path
+import os,sys,json,re,urllib.request,urllib.error,urllib.parse,subprocess,zipfile,tempfile,shutil,threading
+NAME='JX 自动交易机器人'
+VERSION='3.4.0'
+REPO='jinxiaoweb3/JX-'
+API='https://api.github.com/repos/'+REPO
+TAG=re.compile(r'v([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})')
+LIMIT=125*1024*1024
+
+def version(tag):
+    match=TAG.fullmatch(tag)
+    if not match:raise ValueError('版本标签应为 v主版本.次版本.修订号')
+    return tuple(map(int,match.groups()))
+
+def latest():
+    req=urllib.request.Request(API+'/releases/latest',headers={'User-Agent':'JX-Desktop/'+VERSION})
+    try:
+        with urllib.request.urlopen(req,timeout=10) as r: data=json.loads(r.read(1024*1024))
+    except urllib.error.HTTPError as exc:
+        if exc.code==404:return None
+        raise
+    tag=data['tag_name']
+    if data.get('draft') or data.get('prerelease') or version(tag)<=version('v'+VERSION):return None
+    if not any(a['name']=='JX-Windows.zip' for a in data.get('assets',[])):raise ValueError('新版本缺少 JX-Windows.zip')
+    return tag,(data.get('body') or '无版本说明')[:800]
+
+def idle(base):
+    for prefix in ('live','demo','paper'):
+        for f in base.glob(prefix+'*.json'):
+            s=json.loads(f.read_text(encoding='utf-8'))
+            if s.get('pos') or s.get('additional'):return False
+    return True
+
+def verify(path,tag):
+    version(tag)
+    cli=Path(os.environ.get('ProgramFiles','C:/Program Files'))/'GitHub CLI'/'gh.exe'
+    if not cli.is_file():raise ValueError('请先安装 GitHub CLI 并运行 gh auth login。未安装更新。')
+    result=subprocess.run([str(cli),'attestation','verify',str(path),'--repo',REPO,
+        '--signer-workflow',REPO+'/.github/workflows/jx-release.yml','--source-ref','refs/tags/'+tag,
+        '--deny-self-hosted-runners'],capture_output=True,timeout=90,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    if result.returncode:raise ValueError('GitHub 来源签名验证失败，请核实登录状态和发布工作流。')
+
+def unpack(path,out,tag):
+    with zipfile.ZipFile(path) as z:
+        seen=set()
+        if sum(a.file_size for a in z.infolist())>350*1024**2:raise ValueError('更新包过大')
+        for a in z.infolist():
+            parts=a.filename.rstrip('/').split('/')
+            if any(not x or x in ('.','..') or x[-1] in ' .' or re.search(r'[\\:\x00-\x1f]',x) for x in parts):raise ValueError('不安全的文件路径')
+            if a.filename.casefold() in seen or a.external_attr>>28==10:raise ValueError('重复路径或链接')
+            seen.add(a.filename.casefold())
+        z.extractall(out)
+    if not (out/(NAME+'.exe')).is_file() or (out/'version.txt').read_text(encoding='utf-8-sig').strip()!=tag:raise ValueError('版本不匹配')
+
+def home():
+    root=Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
+    if root.name=='JX-current':return root.parent
+    if root.name==NAME and root.parent.name=='dist':return root.parent.parent
+    return root
+
+def stage(base,tag,notify):
+    if not idle(base):raise ValueError('检测到未平仓记录，请先核查所有账户')
+    version(tag)
+    root=home()
+    target=root/'JX-ready'
+    if target.exists():raise ValueError('有更新等待安装，请使用 Start.bat 重新启动')
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        path=Path(tmp)/'JX-Windows.zip'
+        url='https://github.com/'+REPO+'/releases/download/'+tag+'/JX-Windows.zip'
+        with urllib.request.urlopen(url,timeout=25) as src,path.open('wb') as dst:
+            u=urllib.parse.urlsplit(src.url)
+            if u.scheme!='https' or not (u.hostname=='github.com' or u.hostname.endswith('.githubusercontent.com')):raise ValueError('下载来源无效')
+            size=int(src.headers.get('Content-Length') or 0)
+            while chunk:=src.read(256*1024):
+                if dst.tell()+len(chunk)>LIMIT:raise ValueError('更新包过大')
+                dst.write(chunk)
+                notify('下载中 %d%%'%(100*dst.tell()/size) if size else '下载中 %.1f MB'%(dst.tell()/1048576))
+        notify('正在校验签名')
+        verify(path,tag)
+        out=Path(tmp)/'new'
+        unpack(path,out,tag)
+        if not idle(base):raise ValueError('账户状态变化，已取消')
+        notify('正在自检')
+        subprocess.run([str(out/(NAME+'.exe')),'--jx-check'],timeout=45,check=True,cwd=out)
+        out.rename(target)
+
+def install_ui(app,button):
+    from tkinter import messagebox
+    busy=[False]
+    import queue
+    results=queue.Queue()
+    def work(fn):
+        try:results.put(('ok',fn()))
+        except Exception as exc:results.put(('error',str(exc) if isinstance(exc,ValueError) else type(exc).__name__))
+    def check(auto=False):
+        if busy[0] or app.closing:return
+        busy[0]=True
+        button.config(text='检查中',state='disabled')
+        threading.Thread(target=work,args=(latest,),daemon=True).start()
+        poll(auto,False)
+    def poll(auto,install):
+        if results.empty():
+            app.root.after(200,lambda:poll(auto,install))
+            return
+        kind,payload=results.get()
+        if kind=='progress':
+            button.config(text=payload)
+            app.root.after(50,lambda:poll(auto,install))
+            return
+        busy[0]=False
+        button.config(text='检查更新',state='normal')
+        if install:
+            app.installing=False
+            app.startbtn.config(state='normal')
+        if kind=='error':
+            if not auto:messagebox.showwarning(NAME,'更新未完成，原版本保留。'+payload)
+            return
+        if install:
+            messagebox.showinfo(NAME,'签名及自检通过。请关闭程序，再双击原目录 Start.bat 完成升级。')
+            return
+        if not payload:
+            if not auto:messagebox.showinfo(NAME,'当前版本 '+VERSION+'，未发现更高的正式发布版本。')
+            return
+        tag,notes=payload
+        button.config(text='新版 '+tag)
+        if app.worker or app.querying or app.closing:return
+        if not messagebox.askyesno('发现新版本 '+tag,notes+'\n\n请确认所有账户空仓且无挂单。下载并验证新版？'):return
+        if app.worker or app.querying or app.closing:return
+        app.installing=busy[0]=True
+        app.startbtn.config(state='disabled')
+        button.config(text='准备下载',state='disabled')
+        threading.Thread(target=work,args=(lambda:stage(app.pausefile.parent,tag,lambda msg:results.put(('progress',msg))),),daemon=True).start()
+        poll(False,True)
+    button.cmd=check
+    app.root.after(2500,lambda:check(True))

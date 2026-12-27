@@ -1,0 +1,665 @@
+import os,sys,logging,threading,csv,json,queue,time
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk,messagebox,simpledialog
+import pulse,updater
+
+BASE=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'Pulse50Group'
+BASE.mkdir(parents=True,exist_ok=True)
+pulse.ROOT=BASE
+MODES={'本地模拟':'paper','币安测试网':'demo','真实交易':'live'}
+BG='#0c131f';CARD='#162235';TEXT='#eef3fa';MUTED='#a2b4ca';GREEN='#57e4b2';RED='#ff8886'
+FONT='Microsoft YaHei UI' if os.name=='nt' else 'Noto Sans CJK SC'
+
+def roundrect(c,w,h,r,color):
+    c.delete('shell')
+    c.create_polygon(r,0,w-r,0,w,0,w,r,w,h-r,w,h,w-r,h,r,h,0,h,0,h-r,0,r,0,0,
+                     fill=color,outline='',smooth=True,splinesteps=30,tags='shell')
+    c.tag_lower('shell')
+
+def panel(parent,fill='x',expand=False,color=CARD,pad=11,**pack):
+    c=tk.Canvas(parent,bg=parent['bg'],highlightthickness=0,height=100,width=1)
+    c.pack(fill=fill,expand=expand,**pack)
+    f=tk.Frame(c,bg=color)
+    item=c.create_window(16,pad,anchor='nw',window=f)
+    def size(e):
+        roundrect(c,e.width,e.height,26,color)
+        c.itemconfigure(item,width=max(1,e.width-32),height=max(1,e.height-2*pad) if expand else f.winfo_reqheight())
+    c.bind('<Configure>',size)
+    if not expand:
+        c.reflow=lambda:c.configure(height=f.winfo_reqheight()+2*pad)
+    return f
+
+class Pill(tk.Canvas):
+    def __init__(self,parent,title,cmd,bg,fg):
+        super().__init__(parent,width=103,height=35,bg=parent['bg'],highlightthickness=0,cursor='hand2',takefocus=True)
+        self.cmd,self.color,self.ink,self.disabled=cmd,bg,fg,False
+        self.caption=self.create_text(51,17,text=title,fill=fg,font=(FONT,10,'bold'))
+        self.bind('<Button-1>',lambda _:self.invoke())
+        self.bind('<Return>',lambda _:self.invoke())
+        self.bind('<Enter>',lambda _:self.draw(True))
+        self.bind('<Leave>',lambda _:self.draw())
+        self.draw()
+    def draw(self,hot=False):
+        color='#263449' if self.disabled else ('#95f3cf' if self.color==GREEN else '#384b64') if hot else self.color
+        roundrect(self,103,35,17,color)
+        self.itemconfigure(self.caption,fill=MUTED if self.disabled else self.ink)
+    def config(self,**kw):
+        if 'text' in kw:self.itemconfigure(self.caption,text=kw.pop('text'))
+        if 'state' in kw:self.disabled=kw.pop('state')=='disabled'
+        if kw:super().config(**kw)
+        self.draw()
+    def invoke(self):
+        if not self.disabled:return self.cmd()
+
+class WindowLock:
+    def __init__(self,folder):
+        self.path=folder/'window.lock'
+        self.wake=folder/'activate.flag'
+        self.handle=None
+    def acquire(self):
+        self.handle=self.path.open('a+b')
+        self.handle.seek(0)
+        try:
+            if os.name=='nt':
+                import msvcrt
+                msvcrt.locking(self.handle.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(self.handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except OSError:
+            self.handle.close()
+            self.wake.touch()
+            return False
+        return True
+    def close(self):
+        if self.handle:self.handle.close()
+
+class Lever(tk.Canvas):
+    def __init__(self,parent,command):
+        super().__init__(parent,width=226,height=32,bg=CARD,bd=0,highlightthickness=0,takefocus=True,cursor='hand2')
+        self.command=command
+        self.value=3
+        self.off=False
+        self.hot=False
+        self.bind('<Button-1>',self.drag)
+        self.bind('<B1-Motion>',self.drag)
+        self.bind('<Enter>',lambda e:self.hover(True))
+        self.bind('<Leave>',lambda e:self.hover(False))
+        for key,step in [('Left',-1),('Right',1),('Home',-126),('End',126)]:
+            self.bind('<'+key+'>',lambda e,d=step:self.set(self.value+d) if not self.off else None)
+        self.draw()
+    def drag(self,e):
+        if self.off:return
+        self.focus_set()
+        self.set(1+round((e.x-14)*125/198))
+    def hover(self,h):
+        self.hot=h
+        self.draw()
+    def config(self,**kw):
+        self.off=kw.pop('state','normal')=='disabled'
+        super().config(cursor='arrow' if self.off else 'hand2',**kw)
+        self.draw()
+    def set(self,n):
+        self.value=min(126,max(1,int(n)))
+        self.command(str(self.value))
+        self.draw()
+    def get(self):return self.value
+    def draw(self):
+        self.delete('all')
+        x=14+(self.value-1)*198/125
+        color='#55766e' if self.off else GREEN
+        self.create_line(14,16,212,16,fill='#384c67',width=8,capstyle='round')
+        self.create_line(14,16,x,16,fill=color,width=8,capstyle='round')
+        for i in (1,25,50,75,100,126):
+            a=14+(i-1)*198/125
+            self.create_oval(a-1,15,a+1,17,fill=BG,outline='')
+        for r,c in [(13 if self.hot and not self.off else 11,'#27584f'),(9,color),(5,'#e0fff4')]:
+            self.create_oval(x-r,16-r,x+r,16+r,fill=c,outline='')
+
+class Feed(logging.Handler):
+    def __init__(self,q):
+        super().__init__()
+        self.q=q
+    def emit(self,r):
+        self.q.put(time.strftime('%H:%M:%S')+'   '+r.getMessage())
+
+class App:
+    def __init__(self,root):
+        self.root=root
+        root.title('JX 自动交易机器人 V3.4   |   币安合约全市场扫描')
+        root.configure(bg=BG)
+        root.geometry('1160x800')
+        root.minsize(995,680)
+        self.q=queue.Queue()
+        self.installing=False
+        self.worker=None
+        self.stamp=None
+        self.rows=[]
+        self.closing=False
+        self.stop=threading.Event()
+        self.mode=tk.StringVar(value='本地模拟')
+        self.search=tk.StringVar()
+        self.only=tk.BooleanVar()
+        self.metrics=[tk.StringVar(value='—') for _ in range(5)]
+        self.status=tk.StringVar(value='未启动')
+        self.pausefile=BASE/'PAUSE'
+        logging.basicConfig(level=logging.INFO,handlers=[Feed(self.q),logging.FileHandler(BASE/'desktop.log',encoding='utf8')],force=True)
+        style=ttk.Style()
+        style.theme_use('clam')
+        style.configure('.',font=(FONT,10))
+        for ctl in ['TEntry','TCombobox']:
+            style.configure(ctl,fieldbackground='#26354a',foreground=TEXT,background='#26354a',
+                            bordercolor='#34445a',lightcolor='#26354a',darkcolor='#26354a',arrowcolor=GREEN,padding=4,insertcolor=TEXT)
+            style.map(ctl,fieldbackground=[('readonly','#26354a'),('disabled','#1d2a3c')],foreground=[('disabled',MUTED),('readonly',TEXT)])
+        style.configure('Vertical.TScrollbar',background='#384b63',troughcolor=CARD,bordercolor=CARD,arrowcolor=MUTED)
+        root.option_add('*TCombobox*Listbox.background','#253449')
+        root.option_add('*TCombobox*Listbox.foreground',TEXT)
+        self.preview=[]
+        self.querying=False
+        self.checkq=queue.Queue()
+        def btn(parent,title,cmd,bg='#26374d',fg=TEXT):
+            b=Pill(parent,title,cmd,bg,fg)
+            b.pack(side='left',padx=(0,8))
+            return b
+        top=tk.Frame(root,bg=BG)
+        top.pack(fill='x',padx=24,pady=(12,8))
+        logo=tk.Canvas(top,width=39,height=39,bg=BG,highlightthickness=0)
+        logo.pack(side='left',padx=(0,10))
+        roundrect(logo,39,39,13,GREEN)
+        logo.create_line(5,21,12,21,16,10,22,29,26,17,29,21,34,21,width=3,fill=BG,joinstyle='round')
+        tk.Label(top,text='JX 自动交易机器人',bg=BG,fg=TEXT,font=(FONT,18,'bold')).pack(side='left')
+        tk.Label(top,text='   /   V3.4   ·   合约工作台    ·    1m   5m   15m',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
+        tk.Label(top,textvariable=self.status,bg=BG,fg=GREEN,font=(FONT,11,'bold')).pack(side='right')
+        cards=tk.Frame(root,bg=BG)
+        cards.pack(fill='x',padx=20,pady=(0,10))
+        for i,(title,accent) in enumerate(zip(['钱包余额  /  USDT','可用余额  /  USDT','总持仓  /  总上限','已计算  /  总合约','策略信号'],[GREEN,'#a8d8ff','#c3bbff','#ffca82','#79e6dc'])):
+            cards.columnconfigure(i,weight=1,uniform='card')
+            c=tk.Canvas(cards,bg=BG,highlightthickness=0,height=82,width=1)
+            c.grid(row=0,column=i,sticky='ew',padx=4)
+            c.bind('<Configure>',lambda e:roundrect(e.widget,e.width,e.height,28,CARD))
+            c.create_text(16,21,text=title,anchor='w',fill=MUTED,font=(FONT,10))
+            val=c.create_text(16,53,text='—',anchor='w',fill=accent,font=(FONT,16,'bold'))
+            v=self.metrics[i]
+            v.trace_add('write',lambda *_,c=c,v=v,val=val:c.itemconfigure(val,text=v.get()))
+        controls=panel(root,padx=24,pad=12)
+        def bar():
+            f=tk.Frame(controls,bg=CARD)
+            f.pack(fill='x',pady=(0 if not controls.pack_slaves() else 8,0))
+            return f
+        tools=bar()
+        self.box=ttk.Combobox(tools,values=list(MODES),textvariable=self.mode,width=12,state='readonly',font=(FONT,11))
+        self.box.pack(side='left',padx=(0,12))
+        self.box.bind('<<ComboboxSelected>>',self.changed)
+        self.startbtn=btn(tools,'启动机器人',self.start,GREEN,BG)
+        self.pausebtn=btn(tools,'暂停开仓',self.pause)
+        self.stopbtn=btn(tools,'停止运行',self.halt,CARD,RED)
+        btn(tools,'数据目录',lambda:os.startfile(str(BASE)))
+        btn(tools,'只查余额',self.inquiry)
+        btn(tools,'模拟自检',self.demo)
+        updater.install_ui(self,btn(tools,'检查更新',lambda:None))
+        self.files=[]
+        self.settings=[]
+        def field(f,name):
+            tk.Label(f,text=name,bg=CARD,fg=MUTED,font=(FONT,10)).pack(side='left',padx=(0,5))
+        def box(f,options,w):
+            b=ttk.Combobox(f,values=options,width=w,state='readonly',font=(FONT,10))
+            b.current(0)
+            b.pack(side='left',padx=(0,12))
+            self.settings.append((b,'readonly'))
+            return b
+        def entry(f,w):
+            b=ttk.Entry(f,width=w,font=(FONT,10))
+            b.pack(side='left',padx=(0,12))
+            self.settings.append((b,'normal'))
+            return b
+        line=bar()
+        field(line,'保证金')
+        self.margin=box(line,['逐仓','全仓'],6)
+        field(line,'杠杆')
+        self.lev=Lever(line,self.showlev)
+        self.lev.pack(side='left')
+        self.settings.append((self.lev,'normal'))
+        self.mult=tk.StringVar(value='3×')
+        tk.Label(line,textvariable=self.mult,width=6,bg=CARD,fg=GREEN,font=(FONT,10)).pack(side='left')
+        self.lev.set(3)
+        field(line,'右端 = 每户最高')
+        field(line,'    同步账户数')
+        self.count=box(line,list(range(1,11)),4)
+        self.count.bind('<<ComboboxSelected>>',self.changed)
+        btn(line,'各户盈亏',self.details)
+        line=bar()
+        field(line,'每笔止盈')
+        self.kind=box(line,['自动 2R','价格幅度 %','毛利 USDT'],11)
+        self.target=entry(line,8)
+        field(line,'每户日盈利目标 U')
+        self.daily=entry(line,8)
+        field(line,'留空不限 · 任一户达标后暂停全组开仓')
+        line=bar()
+        field(line,'每户持仓上限')
+        self.slots=box(line,list(range(1,11)),4)
+        field(line,'单笔风险 U')
+        self.budget=entry(line,7)
+        self.budget.insert(0,'0.25')
+        field(line,'每日亏损预算 U')
+        self.losslimit=entry(line,7)
+        self.losslimit.insert(0,'1')
+        field(line,'同合约不加仓 · 关闭自动保存')
+        self.make_trade_view(root,style)
+        filters=self.filters=tk.Frame(root,bg=BG)
+        filters.pack(fill='x',padx=26,pady=(10,0))
+        tk.Label(filters,text='合约搜索',fg=TEXT,bg=BG,font=(FONT,10)).pack(side='left')
+        ttk.Entry(filters,textvariable=self.search,width=17,font=(FONT,10)).pack(side='left',padx=10)
+        self.search.trace_add('write',lambda *_:self.render())
+        tk.Checkbutton(filters,text='仅看有信号',variable=self.only,command=self.render,bg=BG,fg=TEXT,selectcolor=CARD,activebackground=BG,activeforeground=TEXT,font=(FONT,10)).pack(side='left')
+        self.note=tk.StringVar(value='选择本地模拟，点击启动机器人即可开始')
+        tk.Label(filters,textvariable=self.note,fg=MUTED,bg=BG,font=(FONT,10)).pack(side='right')
+        style.configure('Treeview',background=CARD,fieldbackground=CARD,bordercolor=CARD,lightcolor=CARD,darkcolor=CARD,foreground=TEXT,rowheight=30,font=(FONT,10),borderwidth=0)
+        style.configure('Treeview.Heading',background='#29374a',foreground=TEXT,font=(FONT,10,'bold'),relief='flat')
+        style.map('Treeview',background=[('selected','#36526c')])
+        tablebox=panel(self.body,fill='both',expand=True,padx=24,pady=8,pad=8)
+        names=['合约','市场','收盘价','RSI 14','量比','信号','评分','范围','数据']
+        self.table=ttk.Treeview(tablebox,columns=names,show='headings',height=7)
+        for n,w in zip(names,[160,70,110,70,70,70,70,85,105]):
+            self.table.heading(n,text=n)
+            self.table.column(n,width=w,minwidth=45,anchor='center')
+        scroll=ttk.Scrollbar(tablebox,command=self.table.yview)
+        self.table.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right',fill='y')
+        self.table.pack(fill='both',expand=True)
+        self.table.tag_configure('1',foreground=GREEN)
+        self.table.tag_configure('-1',foreground=RED)
+        self.pages['市场扫描']=tablebox.master
+        self.switch('当前持仓')
+        logs=panel(root,padx=24,pad=6)
+        self.log=tk.Text(logs,bg=CARD,fg=TEXT,height=2,highlightthickness=0,relief='flat',font=(FONT,10),padx=10,pady=6,state='disabled')
+        self.log.pack(fill='x')
+        tk.Label(root,text='暂停开仓仍会管理持仓。停止或退出不会自动平仓，请自行检查币安仓位和保护单。',bg=BG,fg=MUTED,font=(FONT,10)).pack(pady=8)
+        root.protocol('WM_DELETE_WINDOW',self.close)
+        root.update_idletasks()
+        controls.master.reflow();logs.master.reflow()
+        root.update_idletasks()
+        self.restore()
+        self.changed()
+        self.tick()
+    def make_trade_view(self,parent,style):
+        self.session=pulse.Session()
+        self.managed={}
+        self.last_history=None
+        self.tab='当前持仓'
+        self.charts={}
+        self.pages={}
+        self.nav={}
+        bar=tk.Frame(parent,bg=BG)
+        bar.pack(fill='x',padx=25,pady=(7,2))
+        for title in ('当前持仓','成交历史','市场扫描'):
+            button=Pill(bar,title,lambda t=title:self.switch(t),'#26374d',TEXT)
+            button.pack(side='left',padx=(0,7))
+            self.nav[title]=button
+        self.scantext=tk.StringVar(value='等待启动')
+        tk.Label(bar,textvariable=self.scantext,bg=BG,fg=MUTED,font=(FONT,9)).pack(side='right')
+        self.track=tk.Canvas(bar,width=148,height=12,highlightthickness=0,bg=BG)
+        self.track.pack(side='right',padx=12)
+        self.toolbar=tk.Frame(parent,bg=BG)
+        self.toolbar.pack(fill='x',padx=25,pady=(3,0))
+        self.total=tk.Label(self.toolbar,bg=BG,fg=GREEN,font=(FONT,11,'bold'))
+        self.total.pack(side='left')
+        self.stats=tk.Label(self.toolbar,bg=BG,fg=TEXT,font=(FONT,10))
+        self.stats.pack(side='left',padx=16)
+        self.flat=Pill(self.toolbar,'平选中仓位',self.flatten,'#452833',RED)
+        self.flat.pack(side='right')
+        self.when=tk.Label(self.toolbar,bg=BG,fg=MUTED,font=(FONT,9))
+        self.when.pack(side='right',padx=9)
+        self.body=tk.Frame(parent,bg=BG)
+        self.body.pack(fill='both',expand=True)
+        for tab,cols,widths in [
+          ('当前持仓','账户 合约 方向 开仓均价 最新价 标记价 持仓量 初始保证金 浮盈亏(U) 收益率 止盈价 止损价',[45,104,60,90,85,85,75,92,90,78,85,85]),
+          ('成交历史','账户 合约 方向 开仓时间 平仓时间 开仓均价 平仓均价 成交量 净盈亏(U) 类型',[44,111,52,136,136,94,94,81,90,80])]:
+            wrap=panel(self.body,fill='both',expand=True,padx=24,pady=7,pad=8)
+            self.pages[tab]=wrap.master
+            names=cols.split()
+            t=ttk.Treeview(wrap,columns=names,show='headings',height=4,selectmode='browse')
+            for n,w in zip(names,widths):
+                t.heading(n,text=n)
+                t.column(n,width=w,minwidth=int(.85*w),anchor='center')
+            ys=ttk.Scrollbar(wrap,command=t.yview)
+            xs=ttk.Scrollbar(wrap,orient='horizontal',command=t.xview)
+            t.configure(yscrollcommand=ys.set,xscrollcommand=xs.set)
+            ys.pack(side='right',fill='y')
+            xs.pack(side='bottom',fill='x')
+            t.pack(fill='both',expand=True)
+            for mark,color in [('gain',GREEN),('loss',RED),('muted',MUTED),('normal',TEXT)]:
+                t.tag_configure(mark,foreground=color)
+            self.charts[tab]=t
+            wrap.master.pack_forget()
+        self.placeholder=tk.Label(self.charts['当前持仓'],text='暂无持仓   ·   可切换到市场扫描查看信号',bg=CARD,fg=MUTED,font=(FONT,11))
+    def switch(self,title):
+        self.tab=title
+        for key,w in self.pages.items():
+            w.pack_forget()
+            b=self.nav[key]
+            b.color,b.ink=(GREEN,BG) if title==key else ('#26374d',TEXT)
+            b.draw()
+        self.filters.pack_forget()
+        self.toolbar.pack_forget()
+        if title=='市场扫描':
+            self.filters.pack(fill='x',padx=26,pady=(5,0),before=self.body)
+        else:
+            self.toolbar.pack(fill='x',padx=25,pady=(3,0),before=self.body)
+            self.flat.pack_forget()
+            if title=='当前持仓':self.flat.pack(side='right',before=self.when)
+        self.pages[title].pack(fill='both',expand=True,padx=24,pady=7)
+    def flatten(self):
+        chosen=self.charts['当前持仓'].selection()
+        if not chosen or chosen[0] not in self.managed:
+            messagebox.showinfo('平仓','请先选中一个正在管理的仓位');return
+        tag=chosen[0]
+        if tag in self.session.pending or not self.worker or self.stop.is_set():return
+        file,i,p=self.managed[tag]
+        if p.get('manual_pending') or p['phase'] not in ('paper','protected'):
+            messagebox.showwarning('不能重复提交','请在交易所核实仓位及挂单');return
+        mode=self.mode.get()
+        msg=f"{mode}  ·  账户 {i:02d}\n{p['symbol']}   {'多' if p['d']==1 else '空'}   数量 {p['q']}\n仅平这一笔的全部数量，其他账户不跟随。"
+        if mode=='真实交易':
+            if simpledialog.askstring('确认真实市价平仓',msg+'\n会产生真实成交。输入 CLOSE 确认。')!='CLOSE':return
+        elif not messagebox.askyesno('确认平仓',msg+'\n确定继续？'):return
+        if not self.worker or self.stop.is_set() or tag not in self.managed:return
+        self.session.pending.add(tag)
+        self.session.commands.put((file,tag,time.monotonic()+15))
+        logging.info('账户 %d · 已提交平仓请求，等待确认',i)
+    def progress(self):
+        v=self.session.progress
+        done,total,started,elapsed=v or (0,0,0,0)
+        ratio=done/total if total else 0
+        self.track.delete('all')
+        self.track.create_line(5,6,143,6,width=7,fill='#304156',capstyle='round')
+        if done:self.track.create_line(5,6,5+138*ratio,6,width=7,fill=GREEN,capstyle='round')
+        if not total:
+            self.scantext.set('正在获取合约目录' if self.worker else '等待启动')
+            return
+        eta='估算中'
+        if done==total:eta=f'完成 · 用时 {elapsed:.0f} 秒'
+        elif not self.worker:eta='已停止'
+        elif done>=5:
+            remain=max(1,round((time.monotonic()-started)*(total-done)/done))
+            eta='预计剩余 %d 分 %02d 秒'%divmod(remain,60)
+        self.scantext.set(f'扫描 {done}/{total}   {ratio:.0%}   ·   {eta}')
+    def portfolio(self,states):
+        self.progress()
+        def price(v):return '—' if v is None else ('%.10f'%float(v)).rstrip('0').rstrip('.')
+        def stamp(v):return time.strftime('%m-%d %H:%M:%S',time.localtime(v)) if v else '—'
+        def shade(x):return 'muted' if x is None else 'gain' if x>0 else 'loss' if x<0 else 'normal'
+        current=self.charts['当前持仓']
+        records=self.charts['成交历史']
+        entries=[]
+        self.managed={}
+        floats=[]
+        times=[]
+        for i,s in enumerate(states,1):
+            entries.extend((i,r) for r in s.get('history',[]))
+            for p in pulse.holdings(s):
+                tag=p['tag']
+                self.managed[tag]=(self.files[i-1],i,p)
+                fresh=time.time()-p.get('quoted',0)<20 and self.worker is not None
+                pnl=p.get('pnl') if fresh else None
+                if pnl is not None:
+                    floats.append(pnl)
+                    times.append(p['quoted'])
+                last,updated=self.session.prices.get(p['symbol'],(None,0))
+                margin=p.get('margin_used',float(p['q'])*p['entry']/p['lev'])
+                side=('多' if p['d']==1 else '空')+str(p['lev'])+'×'
+                if tag in self.session.pending or p.get('manual_pending'):side='核对中'
+                values=(f'{i:02d}',p['symbol'],side,price(p['entry']),price(last if time.time()-updated<20 and self.worker else None),
+                    price(p.get('mark') if fresh else None),p['q'],f'{margin:.4f}',f'{pnl:+.4f}' if pnl is not None else '—',
+                    f"{p['roe']:+.2f}%" if pnl is not None else '—',price(p['tp']),price(p['sl']))
+                if not current.exists(tag):current.insert('','end',iid=tag)
+                current.item(tag,values=values,tags=(shade(pnl),))
+        for tag in current.get_children():
+            if tag not in self.managed:current.delete(tag)
+        if not self.managed:self.placeholder.place(relx=.5,rely=.58,anchor='center')
+        else:self.placeholder.place_forget()
+        self.flat.config(state='normal' if self.worker and self.managed and not self.stop.is_set() else 'disabled')
+        total=sum(floats)
+        known=len(floats)==len(self.managed) and bool(states)
+        self.total.config(text='浮盈亏  '+(f'{total:+.4f} U' if known else '—'),fg=(GREEN if total>=0 else RED) if known else MUTED)
+        profit,rate,count=pulse.summary([r for i,r in entries])
+        self.stats.config(text='累计净盈亏  %s    ·    胜率 %s    ·    已结算 %d 笔    待核对 %d'%(
+            f'{profit:+.4f} U' if count else '—',f'{rate:.1f}%' if rate is not None else '—',count,len(entries)-count))
+        self.when.config(text=('最早更新 '+stamp(min(times))[-8:]) if times and self.tab=='当前持仓' else '')
+        key=tuple((i,r['tag'],r.get('net')) for i,r in entries)
+        if key!=self.last_history:
+            self.last_history=key
+            records.delete(*records.get_children())
+            for i,r in sorted(entries,key=lambda x:-x[1]['closed']):
+                net=r.get('net')
+                records.insert('','end',values=(f'{i:02d}',r['symbol'],'多' if r['d']==1 else '空',
+                  stamp(r.get('opened')),stamp(r['closed']),price(r['entry']),price(r['exit']),r['q'],
+                  f'{net:+.4f}' if net is not None else '待核对',r['reason']),tags=(shade(net),))
+
+    def remember(self):
+        values=dict(mode=self.mode.get(),margin=self.margin.current(),lev=self.lev.get(),
+                    count=self.count.current(),kind=self.kind.current(),slots=self.slots.current(),
+                    only=self.only.get())
+        for key in ('target','daily','budget','losslimit'):
+            text=getattr(self,key).get().strip()
+            if text and (not text.isascii() or not all(c in '0123456789.eE+-' for c in text)):
+                raise ValueError('请填写有效数值')
+            values[key]=text
+        self.config()
+        pulse.save(BASE/'preferences.json',values)
+    def restore(self):
+        f=BASE/'preferences.json'
+        if not f.exists():return
+        try:
+            v=json.loads(f.read_text(encoding='utf8'))
+            if v['mode'] not in MODES or type(v['lev'])!=int or not 1<=v['lev']<=126:raise ValueError
+            for name in ('margin','count','kind','slots'):
+                if type(v[name])!=int or not 0<=v[name]<len(getattr(self,name)['values']):raise ValueError
+            pulse.Settings(['ISOLATED','CROSSED'][v['margin']],v['lev']%126,
+                  ['auto','pct','usdt'][v['kind']],float(v['target'] or 0) if v['kind'] else 0,
+                  float(v['daily'] or 0),v['slots']+1,float(v['budget']),float(v['losslimit']))
+            for name in ('margin','count','kind','slots'):getattr(self,name).current(v[name])
+            for name in ('target','daily','budget','losslimit'):
+                w=getattr(self,name)
+                w.delete(0,'end')
+                w.insert(0,v[name])
+            self.lev.set(v['lev'])
+            self.only.set(bool(v.get('only')))
+            self.mode.set(v['mode'])
+            logging.info('已恢复上次设置 · %s · 尚未启动',v['mode'])
+        except (ValueError,KeyError,TypeError,OSError,tk.TclError):
+            logging.warning('无法恢复设置，请检查参数后启动')
+    def changed(self,*a):
+        self.session=pulse.Session()
+        self.preview=[]
+        self.files=[]
+        self.rows=[]
+        self.stamp=None
+        self.render()
+        for v in self.metrics:v.set('—')
+        if self.mode.get()=='本地模拟':
+            self.metrics[1].set('模拟账户')
+            self.metrics[0].set('启动后同步')
+            paths=[BASE/('paper_'+pulse.hashlib.sha256(('paper'+str(i)).encode()).hexdigest()[:20]+'.json') for i in range(1,int(self.count.get())+1)]
+            if all(x.exists() for x in paths):self.files=paths
+        self.note.set('尚未扫描   ·   '+self.mode.get())
+    def showlev(self,v):
+        self.mult.set('最高' if int(v)==126 else v+'×')
+    def config(self):
+        return pulse.Settings(['ISOLATED','CROSSED'][self.margin.current()],self.lev.get()%126,
+             ['auto','pct','usdt'][self.kind.current()],float(self.target.get().strip() or 0) if self.kind.current() else 0,
+             float(self.daily.get().strip() or 0),int(self.slots.get()),float(self.budget.get()),float(self.losslimit.get()))
+    def inquiry(self):
+        if self.worker or self.querying or self.installing:return
+        mode=MODES[self.mode.get()]
+        if mode=='paper':
+            messagebox.showinfo('本地模拟','本地模拟不连接私人账户。切换到币安测试网或真实交易后，点只查余额。')
+            return
+        keys=[]
+        for i in range(int(self.count.get())):
+            title='只读查询 · '+self.mode.get()+' · 账户 '+str(i+1)
+            k=simpledialog.askstring(title,'API Key（不启动机器人）',show='*')
+            if not k:return
+            secret=simpledialog.askstring(title,'HMAC Secret（仅本机签名）',show='*')
+            if not secret:return
+            keys.append((k.strip(),secret.strip().encode()))
+        self.files=[]
+        self.preview=[]
+        self.querying=True
+        self.box.config(state='disabled')
+        self.startbtn.config(state='disabled')
+        self.count.config(state='disabled')
+        for v in self.metrics[:3]:v.set('—')
+        def query():
+            try:self.checkq.put((pulse.read_balances(mode,keys),None))
+            except Exception as e:self.checkq.put(([],str(e) if isinstance(e,(pulse.Halt,pulse.Reject)) else type(e).__name__))
+            finally:keys.clear()
+        threading.Thread(target=query,daemon=True).start()
+    def demo(self):
+        try:out=pulse.rehearsal()
+        except Exception:
+            messagebox.showerror('模拟自检','未通过，请检查程序版本');return
+        messagebox.showinfo('离线自检通过','合成行情 · 独立测试，未动用任何账户\n\n'+'\n'.join(out)+'\n\n仅验证代码路径，不代表策略回测收益。')
+    def details(self):
+        out=['账户 %02d   钱包 %.4f U   可用 %.4f U'%(i,*pair) for i,pair in enumerate(self.preview,1)]
+        for i,s in enumerate(self.states(),1):
+            info=' / '.join("%s %s %s× %s"%(p['symbol'],'多' if p['d']==1 else '空',p['lev'],p['margin']) for p in pulse.holdings(s)) or '空仓'
+            if 'updated' in s:out.append('同步于 '+time.strftime('%H:%M:%S',time.localtime(s['updated']))+'    可用 %.4f U'%s['free'])
+            out.append("账户 %02d   余额 %.4f U    当日 %+.4f U    %s"%(i,s['balance'],s['balance']-s['start'],info))
+        messagebox.showinfo('账户快照 · 已结算盈亏','\n'.join(out) or '请先启动并等待账户同步')
+    def states(self):
+        return [json.loads(f.read_text()) for f in self.files if f.exists()]
+    def start(self):
+        if self.worker or self.querying or self.installing:return
+        self.preview=[]
+        mode=MODES[self.mode.get()]
+        try: cfg=self.config()
+        except ValueError as exc:
+            messagebox.showerror('检查风险与止盈参数','请输入有效数字。'+str(exc));return
+        n=int(self.count.get())
+        keys=[None]*n
+        if mode!='paper':
+            if mode=='live':
+                hint=f"将自动交易 {n} 个真实账户，{self.margin.get()}，杠杆 {self.mult.get()}。每户最多 {cfg.slots} 仓，单笔预算 {cfg.budget} U，日预算 {cfg.day_limit} U。全仓可能损失共享余额。\n无法保证同时成交。仅限已授权账户，输入 LIVE-50 确认。"
+                if simpledialog.askstring('实盘确认',hint)!='LIVE-50':return
+            for i in range(n):
+                title=f'{self.mode.get()}   ·   账户 {i+1} / {n}'
+                k=simpledialog.askstring(title,'输入本机 API Key',show='*')
+                if not k or not k.strip():return
+                if any(x and x[0]==k.strip() for x in keys):
+                    messagebox.showerror(title,'重复 API Key');return
+                secret=simpledialog.askstring(title,'输入 HMAC Secret（不写入文件）',show='*')
+                if not secret or not secret.strip():return
+                keys[i]=(k.strip(),secret.strip().encode())
+        self.files=[]
+        for v in self.metrics[:3]:v.set('—')
+        for w,_ in self.settings:w.config(state='disabled')
+        self.session=pulse.Session()
+        def job():
+            try:pulse.run(mode,keys,self.stop,cfg,lambda files:setattr(self,'files',files),self.session)
+            except Exception as e:
+                msg=str(e) if isinstance(e,(pulse.Halt,pulse.Reject)) else type(e).__name__
+                logging.error('运行已中断 %s。检查网络、账户、重复启动及持仓。',msg)
+        self.stop.clear()
+        self.box.config(state='disabled')
+        self.startbtn.config(state='disabled')
+        self.worker=threading.Thread(target=job,daemon=True)
+        self.worker.start()
+        logging.info('%s 正在连接币安…',self.mode.get())
+    def pause(self):
+        if self.pausefile.exists():self.pausefile.unlink()
+        else:self.pausefile.touch()
+        logging.info('已暂停新开仓' if self.pausefile.exists() else '已允许新开仓')
+    def halt(self):
+        if self.worker and not self.stop.is_set():
+            if self.mode.get()!='本地模拟' and not messagebox.askyesno('停止运行','停止后不会自动平仓，确认已检查持仓？'):return False
+            self.stop.set()
+        return True
+    def close(self):
+        if self.installing:
+            messagebox.showinfo(updater.NAME,"请等待校验完成后关闭")
+            return
+        if self.halt():
+            try:self.remember()
+            except (ValueError,OSError):
+                if not messagebox.askyesno('未保存','参数无效或无法写入。保留之前的设置并关闭？'):return
+            if self.worker:self.closing=True
+            else:self.root.destroy()
+    def render(self):
+        self.table.delete(*self.table.get_children())
+        query=self.search.get().strip().upper()
+        for r in self.rows:
+            side=r.get('side','')
+            if query not in r['symbol'].upper() or (self.only.get() and side not in ('1','-1')):continue
+            def num(k):return format(float(r[k]),'.2f') if r.get(k) else '—'
+            self.table.insert('','end',values=(r['symbol'],r['market'],r.get('close') or '—',num('rsi14_1m'),num('volume_ratio'),{'1':'做多','-1':'做空','0':'观望'}.get(side,'—'),num('score'),'候选' if r['eligible']=='True' else '仅分析',r['status']),tags=(side,))
+    def refresh(self):
+        mode=MODES[self.mode.get()]
+        states=self.states()
+        self.portfolio(states)
+        if states:
+            self.metrics[0].set('%.4f'%sum(s.get('wallet',s['balance']) for s in states))
+            self.metrics[1].set('%.4f'%sum(s['free'] for s in states) if mode!='paper' else '模拟账户')
+            self.metrics[2].set('%d / %d'%(sum(len(pulse.holdings(s)) for s in states),len(states)*int(self.slots.get())))
+        f=BASE/(mode+'_scan.csv')
+        if f.exists() and self.stamp!=f.stat().st_mtime_ns:
+            with f.open(encoding='utf-8-sig',newline='') as h: rows=list(csv.DictReader(h))
+            self.rows=sorted(rows,key=lambda r:(r.get('side') in ('1','-1'),float(r.get('score') or 0)),reverse=True)
+            self.stamp=f.stat().st_mtime_ns
+            self.metrics[3].set('%s / %s'%(sum(r['status']=='ok' for r in rows),len(rows)))
+            self.metrics[4].set(str(sum(r['eligible']=='True' and r.get('side') in ('1','-1') for r in rows)))
+            self.note.set('最近快照   '+time.strftime('%m-%d %H:%M:%S',time.localtime(float(rows[0]['end_ms'])/1000)))
+            self.render()
+    def tick(self):
+        wake=BASE/'activate.flag'
+        if wake.exists():
+            try:
+                wake.unlink()
+                self.root.deiconify()
+                self.root.lift()
+                self.root.focus_force()
+            except OSError:pass
+        if not self.checkq.empty():
+            self.preview,error=self.checkq.get()
+            self.querying=False
+            self.box.config(state='readonly')
+            self.count.config(state='readonly')
+            self.startbtn.config(state='normal')
+            if error:logging.error('查询失败 %s，检查权限、网络、时间与 IP',error)
+            else:
+                for i in (0,1):self.metrics[i].set('%.4f'%sum(v[i] for v in self.preview))
+                logging.info('余额查询完成 · 仅为本次快照，未启动交易')
+
+        if self.worker and not self.worker.is_alive():
+            self.worker=None
+            if self.closing:self.root.destroy();return
+            self.box.config(state='readonly')
+            self.startbtn.config(state='normal')
+            for w,state in self.settings:w.config(state=state)
+        paused=self.pausefile.exists()
+        self.pausebtn.config(text='恢复开仓' if paused else '暂停开仓')
+        self.status.set('正在查询余额' if self.querying else '只读快照' if self.preview else '已停止' if not self.worker else '正在停止' if self.stop.is_set() else self.mode.get()+(' · 已暂停开仓' if paused else ' · 运行中'))
+        try:self.refresh()
+        except (OSError,ValueError,KeyError,IndexError):pass
+        while not self.q.empty():
+            self.log.config(state='normal')
+            self.log.insert('end',self.q.get()+'\n')
+            if int(self.log.index('end').split('.')[0])>250:self.log.delete('1.0','50.0')
+            self.log.see('end')
+            self.log.config(state='disabled')
+        self.root.after(700,self.tick)
+
+if __name__=='__main__':
+    if '--jx-check' in sys.argv:
+        try:
+            pulse.rehearsal()
+            probe=tk.Tk()
+            probe.withdraw()
+            probe.update_idletasks()
+            probe.destroy()
+        except Exception:sys.exit(1)
+        sys.exit(0)
+    instance=WindowLock(BASE)
+    if instance.acquire():
+        try:App(tk.Tk()).root.mainloop()
+        finally:instance.close()

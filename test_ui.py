@@ -1,0 +1,74 @@
+import os,tempfile,time,unittest
+from unittest.mock import patch
+import tkinter as tk
+import pulse
+class UITest(unittest.TestCase):
+ def test_window(self):
+    with tempfile.TemporaryDirectory() as folder,patch.dict(os.environ,LOCALAPPDATA=folder):
+        import app
+        win=tk.Tk()
+        ui=app.App(win)
+        win.update()
+        ui.margin.current(1);ui.lev.set(126);ui.kind.current(1);ui.target.insert(0,'2');ui.count.current(1)
+        assert ui.config()==pulse.Settings('CROSSED',0,'pct',2,0)
+        ui.pause()
+        assert ui.pausefile.exists()
+        ui.pause()
+        assert not ui.pausefile.exists()
+        with patch.object(pulse,'run',lambda mode,keys,stop,*args:stop.wait(5)):
+            ui.startbtn.invoke()
+            win.update()
+            assert ui.worker.is_alive()
+            ui.session.progress=(30,60,time.monotonic()-10,10)
+            ui.progress()
+            assert '50%' in ui.scantext.get()
+            ui.switch('成交历史')
+            ui.switch('市场扫描')
+            ui.switch('当前持仓')
+            ui.files=[app.BASE/'example.json']
+            trade=dict(tag='sample',d=1,lev=2,q='1',entry=10.,symbol='S',tp='11',sl='9',phase='paper')
+            pulse.update_quote(trade,10.5)
+            ui.portfolio([dict(pos=trade)])
+            tree=ui.charts['当前持仓']
+            assert tree.item('sample','tags')==('gain',)
+            tree.selection_set('sample')
+            with patch('app.messagebox.askyesno',return_value=True):
+                ui.flat.invoke()
+                ui.flat.invoke()
+                assert ui.session.commands.qsize()==1
+            ui.files=[]
+            ui.stopbtn.invoke()
+            ui.worker.join(2)
+            assert not ui.worker.is_alive()
+            ui.tick()
+        if os.environ.get('CAPTURE'):
+            import subprocess
+            win.update()
+            subprocess.run(['import','-window','root','../view.png'])
+        ui.slots.current(3)
+        ui.budget.delete(0,'end')
+        ui.budget.insert(0,'0.32')
+        ui.losslimit.delete(0,'end')
+        ui.losslimit.insert(0,'1.50')
+        ui.mode.set('真实交易')
+        ui.only.set(True)
+        ui.lev.event_generate('<Button-1>',x=14,y=15)
+        assert ui.lev.get()==1
+        ui.lev.event_generate('<Button-1>',x=212,y=15)
+        assert ui.lev.get()==126
+        ui.lev.set(15)
+        original=ui.config()
+        ui.close()
+        import json
+        saved=json.loads((app.BASE/'preferences.json').read_text())
+        assert 'secret' not in saved and 'keys' not in saved
+        win=tk.Tk()
+        ui=app.App(win)
+        win.update()
+        assert ui.worker is None and ui.config()==original
+        assert ui.mode.get()=='真实交易' and ui.only.get() and ui.count.get()=='2'
+        assert ui.lev.get()==15 and ui.slots.get()=='4'
+        ui.close()
+        import logging
+        logging.shutdown()
+if __name__=='__main__':unittest.main()
