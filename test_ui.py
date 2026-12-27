@@ -24,6 +24,20 @@ class UITest(unittest.TestCase):
             assert '50%' in ui.scantext.get()
             ui.switch('成交历史')
             ui.switch('市场扫描')
+            rid=ui.table.insert('','end',values=('BTCUSD_PERP','CM'))
+            ui.table.focus(rid)
+            from types import SimpleNamespace
+            ui.open_chart(SimpleNamespace(widget=ui.table,keysym='Return'))
+            assert ui.chart.key==('BTCUSD_PERP','CM','1m',False)
+            ui.chart.busy=True
+            from test_stream import series
+            ui.chart.rows=series(1,1200)
+            win.update()
+            ui.chart.draw()
+            assert len(ui.chart.points)==79
+            ui.chart.period.set('15m')
+            ui.chart.request()
+            assert not ui.chart.rows
             ui.switch('当前持仓')
             ui.files=[app.BASE/'example.json']
             trade=dict(tag='sample',d=1,lev=2,q='1',entry=10.,symbol='S',tp='11',sl='9',phase='paper')

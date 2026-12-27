@@ -247,6 +247,8 @@ def commands(session,team):
         finally:session.pending.discard(tag)
 
 
+from streamfeed import Feed as CandleFeed
+
 class Scanner:
     def __init__(self,api):
         self.api=api
@@ -254,6 +256,9 @@ class Scanner:
         self.times=deque()
         self.lock=threading.Lock()
         self.stop=threading.Event()
+        self.short={}
+        self.feed=CandleFeed(self.stop)
+        self.wake=threading.Event()
         self.result=None
         self.failed=False
     def fetch(self,g,s,n,end):
@@ -266,7 +271,7 @@ class Scanner:
                     self.times.append(now)
                     break
             time.sleep(.2)
-        data=self.api.call('klines',coin=g=='CM',symbol=s,interval=str(n)+'m',limit=79,endTime=end-1)
+        data=self.api.call('klines',coin=g=='CM',symbol=s,interval=str(n)+'m',limit=79,endTime=end//(60000*n)*(60000*n)-1)
         a=[list(map(float,x[:7])) for x in data if x[6]<end]
         if len(a)<60: raise ValueError('history')
         if a[-1][6]+1!=end//(60000*n)*(60000*n) or any(y[0]-x[0]!=n*60000 for x,y in zip(a,a[1:])):
@@ -277,8 +282,11 @@ class Scanner:
         row=dict(market=g,symbol=s,contract=m['contractType'],margin=m['marginAsset'],
                  eligible=eligible(g,m),end_ms=end,status='ok')
         try:
-            one=self.fetch(g,s,1,end)
             key=(g,s)
+            one=self.feed.roll(s,self.short.get(key),end)
+            row['source']='WS' if one else 'REST'
+            if not one:one=self.fetch(g,s,1,end)
+            self.short[key]=one
             longer=[extend(old,one,n,end) or self.fetch(g,s,n,end)
                     for old,n in zip(self.cache.get(key,(None,None)),(5,15))]
             self.cache[key]=longer
@@ -297,7 +305,9 @@ class Scanner:
         for g in ('UM','CM'):
             info=self.api.call('exchangeInfo',coin=g=='CM')
             jobs.extend((g,s,m,end) for s,m in universe(info).items())
-        logging.info("正在扫描 %d 个合约，首次加载需要几分钟",len(jobs))
+        if getattr(self,'streaming',False):
+            self.feed.subscribe({s for g,s,m,t in jobs})
+        if not self.cache:logging.info("正在扫描 %d 个合约，首次加载需要几分钟",len(jobs))
         with ThreadPoolExecutor(max_workers=18) as workers:
             from concurrent.futures import as_completed
             session=getattr(self,'session',None)
@@ -321,8 +331,8 @@ class Scanner:
         picks=[(r,j[2]) for r,j in zip(rows,jobs) if r.get('side') and r['eligible']]
         picks.sort(key=lambda item:-item[0]['score'])
         ok=sum(r['status']=='ok' for r in rows)
-        logging.info('全市场 %d | 已算 %d | 数据异常 %d | 可交易信号 %d | 用时 %.1fs',
-                     len(rows),ok,len(rows)-ok,len(picks),(self.api.now()-end)/1000)
+        logging.info('全市场 %d | 已算 %d | 推送 %d | 异常 %d | 信号 %d | 收盘后 %.2fs',
+                     len(rows),ok,sum(r.get("source")=="WS" for r in rows),len(rows)-ok,len(picks),(self.api.now()-end)/1000)
         if ok<len(rows)*.90:
             logging.warning('未开仓 · 有效数据不足 90%%（%d/%d），检查网络或合约休市情况',ok,len(rows))
             picks=[]
@@ -330,6 +340,7 @@ class Scanner:
             end,picks=self.recheck(rows,jobs)
         if not picks and ok>=len(rows)*.90:logging.info('未开仓 · 暂无同时满足趋势、放量和突破的合约')
         self.result=(end,picks)
+        self.wake.set()
     def recheck(self,rows,jobs):
         now=self.api.now()
         if now%60000>=50000 or now%60000<1800:
@@ -345,12 +356,13 @@ class Scanner:
         logging.info('模拟复核 · 最新信号 %d 个',len(picks))
         return end,sorted(picks,key=lambda x:-x[0]['score'])
     def loop(self):
+        self.streaming=self.api.mode!="demo"
         prev=0
         while not self.stop.is_set():
             now=self.api.now()
             end=now//60000*60000
-            if end<=prev or now-end<1800:
-                self.stop.wait(.4)
+            if end<=prev or now-end<(900 if self.streaming and self.cache else 1800):
+                self.stop.wait(.1)
                 continue
             prev=end
             try: self.cycle(end)
@@ -731,7 +743,8 @@ def drive(team,pool,scanner,stop,cfg):
         result=scanner.result
         if scanner.failed:raise Halt('行情扫描已停止，请检查限频')
         if not result or result[0]<=last:
-            stop.wait(.7)
+            scanner.wake.wait(.5)
+            scanner.wake.clear()
             continue
         last=result[0]
         if last//60000<=max(m.st['minute'] for m in team):continue

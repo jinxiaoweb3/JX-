@@ -1,0 +1,146 @@
+"""Read-only Tk candlestick view. No trading client or credentials."""
+import tkinter as tk
+from tkinter import ttk
+import queue,time,threading,math
+import pulse
+
+def load_chart(key):
+    s,market,period,demo=key
+    api=pulse.API('paper')
+    if demo and market=='UM':api.base='https://demo-fapi.binance.com'
+    data=api.call('klines',coin=market=='CM',symbol=s,interval=period,limit=99)
+    rows=[list(map(float,b[:7])) for b in data]
+    if not rows or any(len(b)!=7 or not all(map(math.isfinite,b)) for b in rows):raise ValueError()
+    return rows
+
+def average(rows,n):
+    a=[rows[0][4]]
+    for r in rows[1:]:a.append(a[-1]+(r[4]-a[-1])*2/(n+1))
+    return a
+
+class Chart:
+    def __init__(self,frame,ui,font,card,ink,muted,green,red):
+        self.ui=ui
+        self.font=(font,9)
+        self.ink,self.muted,self.up,self.down=ink,muted,green,red
+        self.key=None
+        self.rows=[]
+        self.q=queue.Queue()
+        self.busy=False
+        self.due=0
+        line=tk.Frame(frame,bg=card)
+        line.pack(fill='x')
+        self.symbol=tk.StringVar(value='BTCUSDT')
+        entry=ttk.Entry(line,textvariable=self.symbol,width=17,font=(font,10))
+        entry.pack(side='left')
+        entry.bind('<Return>',lambda _:self.request())
+        self.market=tk.StringVar(value='UM')
+        box=ttk.Combobox(line,textvariable=self.market,values=('UM','CM'),state='readonly',width=4)
+        box.pack(side='left',padx=5)
+        box.bind('<<ComboboxSelected>>',lambda _:self.request())
+        self.period=tk.StringVar(value='1m')
+        for p in ('查看','1m','5m','15m'):
+            opts=dict(text=p,font=(font,9,'bold'),bg='#273953',fg=ink,bd=0,padx=10,pady=3,
+                      activebackground='#385776',activeforeground=ink,cursor='hand2',command=self.request)
+            if p=='查看':b=tk.Button(line,**opts)
+            else:b=tk.Radiobutton(line,variable=self.period,value=p,indicatoron=False,selectcolor='#08775c',**opts)
+            b.pack(side='left',padx=2)
+        for t,col in [('EMA 9','#f5bf65'),('EMA 21','#aa9aff')]:
+            tk.Label(line,text=t,bg=card,fg=col,font=self.font).pack(side='left',padx=6)
+        self.status=tk.StringVar()
+        tk.Label(line,textvariable=self.status,font=self.font,fg=muted,bg=card).pack(side='right')
+        self.c=tk.Canvas(frame,bg=card,highlightthickness=0,width=1,height=1,cursor='crosshair')
+        self.c.pack(fill='both',expand=True)
+        self.c.bind('<Configure>',lambda _:self.draw())
+        self.c.bind('<Motion>',self.hover)
+        self.c.bind('<Leave>',lambda _:self.hover())
+        self.timer=self.c.after(150,self.poll)
+        self.c.bind("<Destroy>",lambda _:self.c.after_cancel(self.timer))
+
+    def request(self):
+        s=self.symbol.get().strip().upper()
+        self.symbol.set(s)
+        key=(s,self.market.get(),self.period.get(),self.ui.mode.get()=='币安测试网')
+        if key!=self.key:
+            self.key=key
+            self.rows=[]
+            self.draw()
+            self.status.set('正在加载行情…')
+        self.due=0
+
+    def poll(self):
+        if not self.q.empty():
+            key,rows,error=self.q.get()
+            self.busy=False
+            if key==self.key:
+                self.due=time.monotonic()+(30 if error else 3)
+                if error:
+                    self.rows=[]
+                    self.draw()
+                    self.status.set('刷新失败 · 请检查合约、市场及网络')
+                else:
+                    self.rows=rows
+                    self.draw()
+                    src='测试网' if key[3] and key[1]=='UM' else '主网'
+                    self.status.set(src+' '+time.strftime('%H:%M:%S')+' · 末根可能未收盘')
+        if self.ui.tab=='K 线' and self.key and not self.busy and time.monotonic()>=self.due:
+            self.busy=True
+            def worker(key):
+                try:self.q.put((key,load_chart(key),False))
+                except Exception:self.q.put((key,None,True))
+            threading.Thread(target=worker,args=(self.key,),daemon=True).start()
+        self.timer=self.c.after(150,self.poll)
+
+    def draw(self):
+        c=self.c
+        c.delete('all')
+        w,h=c.winfo_width()-96,c.winfo_height()
+        self.points=[]
+        if not self.rows or w<80 or h<75:return
+        top=31
+        bottom=h-22
+        base=top+(bottom-top)*.76
+        step=w/len(self.rows)
+        lo=min(r[3] for r in self.rows)
+        hi=max(r[2] for r in self.rows)
+        span=max(hi-lo,hi*.00001,1e-14)
+        y=lambda p:top+(hi-p)*(base-top)/span
+        vol=max(max(r[5] for r in self.rows),1e-12)
+        for i in range(5 if h>180 else 3):
+            a=i/(4 if h>180 else 2)
+            v=hi-span*a
+            c.create_line(0,y(v),w,y(v),fill='#29394e')
+            c.create_text(w+6,y(v),anchor='w',text='%.8g'%v,font=self.font,fill=self.muted)
+        for i,r in enumerate(self.rows):
+            t,o,high,low,close,v,_=r
+            x=(i+.5)*step
+            self.points.append(x)
+            col=self.up if close>=o else self.down
+            c.create_line(x,y(high),x,y(low),fill=col)
+            d=max(1,step*.32)
+            c.create_rectangle(x-d,min(y(close),y(o)),x+d,max(y(close),y(o))+1,fill=col,outline='')
+            c.create_rectangle(x-d,bottom,x+d,bottom-v/vol*(bottom-base-4),fill='#28695f' if close>=o else '#804353',outline='')
+            if i%max(1,len(self.rows)//8)==0 and x<w-20:
+                c.create_text(max(23,x),h-9,text=time.strftime('%H:%M',time.localtime(t/1000)),font=self.font,fill=self.muted)
+        if len(self.rows)>1:
+            for n,col in [(9,'#f5bf65'),(21,'#aa9aff')]:
+                c.create_line(*[(x,y(p)) for x,p in zip(self.points,average(self.rows,n))],fill=col,width=1.4)
+        c.create_line(0,y(close),w,y(close),fill=self.muted,dash=(3,5))
+        col=self.up if close>=o else self.down
+        c.create_rectangle(w,y(close)-10,w+96,y(close)+10,fill=col,outline='')
+        c.create_text(w+5,y(close),anchor='w',text='%.8g'%close,font=self.font,fill='#0c131f')
+        self.hover()
+
+    def hover(self,event=None):
+        c=self.c
+        c.delete('hover')
+        if not getattr(self,'points',[]):return
+        i=-1
+        if event:
+            i=min(range(len(self.points)),key=lambda i:abs(self.points[i]-event.x))
+            x=self.points[i]
+            for coords in [(x,24,x,c.winfo_height()-20),(0,event.y,c.winfo_width()-96,event.y)]:
+                c.create_line(*coords,fill='#8299af',dash=(3,4),tags='hover')
+        t,o,h,l,p,v,_=self.rows[i]
+        msg='%s   %s   开 %.8g    高 %.8g    低 %.8g    收 %.8g    量 %.6g'%(self.key[0],time.strftime('%m-%d %H:%M',time.localtime(t/1000)),o,h,l,p,v)
+        c.create_text(1,12,text=msg,fill=self.up if p>=o else self.down,anchor='w',font=self.font,tags='hover')

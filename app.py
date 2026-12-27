@@ -2,7 +2,7 @@ import os,sys,logging,threading,csv,json,queue,time
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog
-import pulse,updater
+import pulse,updater,candles
 
 BASE=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'Pulse50Group'
 BASE.mkdir(parents=True,exist_ok=True)
@@ -127,7 +127,7 @@ class Feed(logging.Handler):
 class App:
     def __init__(self,root):
         self.root=root
-        root.title('JX 自动交易机器人 V3.4   |   币安合约全市场扫描')
+        root.title('JX 自动交易机器人 V3.5   |   币安合约全市场扫描')
         root.configure(bg=BG)
         root.geometry('1160x800')
         root.minsize(995,680)
@@ -169,7 +169,7 @@ class App:
         roundrect(logo,39,39,13,GREEN)
         logo.create_line(5,21,12,21,16,10,22,29,26,17,29,21,34,21,width=3,fill=BG,joinstyle='round')
         tk.Label(top,text='JX 自动交易机器人',bg=BG,fg=TEXT,font=(FONT,18,'bold')).pack(side='left')
-        tk.Label(top,text='   /   V3.4   ·   合约工作台    ·    1m   5m   15m',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
+        tk.Label(top,text='   /   V3.5   ·   合约工作台    ·    1m   5m   15m',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
         tk.Label(top,textvariable=self.status,bg=BG,fg=GREEN,font=(FONT,11,'bold')).pack(side='right')
         cards=tk.Frame(root,bg=BG)
         cards.pack(fill='x',padx=20,pady=(0,10))
@@ -248,7 +248,7 @@ class App:
         self.make_trade_view(root,style)
         filters=self.filters=tk.Frame(root,bg=BG)
         filters.pack(fill='x',padx=26,pady=(10,0))
-        tk.Label(filters,text='合约搜索',fg=TEXT,bg=BG,font=(FONT,10)).pack(side='left')
+        tk.Label(filters,text='双击看 K 线   ·   搜索',fg=TEXT,bg=BG,font=(FONT,10)).pack(side='left')
         ttk.Entry(filters,textvariable=self.search,width=17,font=(FONT,10)).pack(side='left',padx=10)
         self.search.trace_add('write',lambda *_:self.render())
         tk.Checkbutton(filters,text='仅看有信号',variable=self.only,command=self.render,bg=BG,fg=TEXT,selectcolor=CARD,activebackground=BG,activeforeground=TEXT,font=(FONT,10)).pack(side='left')
@@ -270,6 +270,12 @@ class App:
         self.table.tag_configure('1',foreground=GREEN)
         self.table.tag_configure('-1',foreground=RED)
         self.pages['市场扫描']=tablebox.master
+        chartbox=panel(self.body,fill='both',expand=True,pad=8)
+        self.pages['K 线']=chartbox.master
+        self.chart=candles.Chart(chartbox,self,FONT,CARD,TEXT,MUTED,GREEN,RED)
+        for tree in [self.table,*self.charts.values()]:
+            tree.bind('<Double-1>',self.open_chart)
+            tree.bind('<Return>',self.open_chart)
         self.switch('当前持仓')
         logs=panel(root,padx=24,pad=6)
         self.log=tk.Text(logs,bg=CARD,fg=TEXT,height=2,highlightthickness=0,relief='flat',font=(FONT,10),padx=10,pady=6,state='disabled')
@@ -292,13 +298,13 @@ class App:
         self.nav={}
         bar=tk.Frame(parent,bg=BG)
         bar.pack(fill='x',padx=25,pady=(7,2))
-        for title in ('当前持仓','成交历史','市场扫描'):
+        for title in ('当前持仓','成交历史','市场扫描','K 线'):
             button=Pill(bar,title,lambda t=title:self.switch(t),'#26374d',TEXT)
             button.pack(side='left',padx=(0,7))
             self.nav[title]=button
         self.scantext=tk.StringVar(value='等待启动')
         tk.Label(bar,textvariable=self.scantext,bg=BG,fg=MUTED,font=(FONT,9)).pack(side='right')
-        self.track=tk.Canvas(bar,width=148,height=12,highlightthickness=0,bg=BG)
+        self.track=tk.Canvas(bar,width=106,height=12,highlightthickness=0,bg=BG)
         self.track.pack(side='right',padx=12)
         self.toolbar=tk.Frame(parent,bg=BG)
         self.toolbar.pack(fill='x',padx=25,pady=(3,0))
@@ -333,6 +339,13 @@ class App:
             self.charts[tab]=t
             wrap.master.pack_forget()
         self.placeholder=tk.Label(self.charts['当前持仓'],text='暂无持仓   ·   可切换到市场扫描查看信号',bg=CARD,fg=MUTED,font=(FONT,11))
+    def open_chart(self,event):
+        tree=event.widget
+        row=tree.focus() if event.keysym=='Return' else tree.identify_row(event.y)
+        if not row:return
+        self.chart.symbol.set(tree.set(row,'合约'))
+        self.chart.market.set(tree.set(row,'市场') if tree==self.table else 'UM')
+        self.switch('K 线')
     def switch(self,title):
         self.tab=title
         for key,w in self.pages.items():
@@ -342,7 +355,8 @@ class App:
             b.draw()
         self.filters.pack_forget()
         self.toolbar.pack_forget()
-        if title=='市场扫描':
+        if title=='K 线':self.chart.request()
+        elif title=='市场扫描':
             self.filters.pack(fill='x',padx=26,pady=(5,0),before=self.body)
         else:
             self.toolbar.pack(fill='x',padx=25,pady=(3,0),before=self.body)
@@ -372,8 +386,8 @@ class App:
         done,total,started,elapsed=v or (0,0,0,0)
         ratio=done/total if total else 0
         self.track.delete('all')
-        self.track.create_line(5,6,143,6,width=7,fill='#304156',capstyle='round')
-        if done:self.track.create_line(5,6,5+138*ratio,6,width=7,fill=GREEN,capstyle='round')
+        self.track.create_line(5,6,101,6,width=7,fill='#304156',capstyle='round')
+        if done:self.track.create_line(5,6,5+96*ratio,6,width=7,fill=GREEN,capstyle='round')
         if not total:
             self.scantext.set('正在获取合约目录' if self.worker else '等待启动')
             return
@@ -470,6 +484,7 @@ class App:
         except (ValueError,KeyError,TypeError,OSError,tk.TclError):
             logging.warning('无法恢复设置，请检查参数后启动')
     def changed(self,*a):
+        if self.tab=="K 线":self.chart.request()
         self.session=pulse.Session()
         self.preview=[]
         self.files=[]
@@ -652,6 +667,7 @@ class App:
 if __name__=='__main__':
     if '--jx-check' in sys.argv:
         try:
+            from websockets.sync.client import connect
             pulse.rehearsal()
             probe=tk.Tk()
             probe.withdraw()
