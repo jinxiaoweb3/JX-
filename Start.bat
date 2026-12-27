@@ -15,6 +15,10 @@ if exist "dist\JX 自动交易机器人\JX 自动交易机器人.exe" (
  start "" "dist\JX 自动交易机器人\JX 自动交易机器人.exe"
  exit /b
 )
+if exist "JX 自动交易机器人.exe" (
+ start "" "JX 自动交易机器人.exe"
+ exit /b
+)
 call FindPython.cmd
 if errorlevel 1 exit /b 1
 %PYCMD% -c "import sys,subprocess,pathlib; w=pathlib.Path(sys.executable).with_name('pythonw.exe'); subprocess.Popen([str(w),'app.py'],creationflags=0x08000000)"
