@@ -40,6 +40,17 @@ class UITest(unittest.TestCase):
             win.update()
             ui.chart.draw()
             assert len(ui.chart.points)==79
+            ui.chart.zoom(-20)
+            assert len(ui.chart.points)==59
+            ui.chart.start46=(0,0)
+            ui.chart.pan(SimpleNamespace(x=10000))
+            assert ui.chart.shift==20 and ui.chart.visible[0]==ui.chart.rows[0]
+            ui.chart.zone.set("UTC+0")
+            assert ui.chart.stamp46(0).tm_hour==0
+            ui.chart.zone.set("UTC+8")
+            assert ui.chart.stamp46(0).tm_hour==8
+            ui.chart.zoom(0)
+            assert len(ui.chart.points)==79 and not ui.chart.shift
             ui.chart.period.set('15m')
             ui.chart.request()
             assert not ui.chart.rows

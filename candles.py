@@ -77,7 +77,7 @@ class Chart:
         self.c.bind('<Configure>',lambda _:self.draw())
         self.c.bind('<Motion>',self.hover)
         self.c.bind('<Leave>',lambda _:self.hover())
-        self.width46=60
+        self.width46=79
         self.shift=0
         self.zone=tk.StringVar(value='UTC+8')
         z=ttk.Combobox(line,textvariable=self.zone,values=('UTC+0','UTC+8'),state='readonly',width=7)
@@ -217,7 +217,7 @@ class Chart:
         self.timer=self.c.after(40,self.poll)
 
     def zoom(self,change):
-        self.width46=max(12,min(99,self.width46+change)) if change else 60
+        self.width46=max(12,min(99,self.width46+change)) if change else 79
         if not change:self.shift=0
         self.draw()
 

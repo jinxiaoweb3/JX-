@@ -38,7 +38,7 @@ dialog textarea{width:100%;resize:vertical;font:inherit;font-size:16px;border-ra
 [hidden]{display:none!important}pre,#release{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}#gate{max-width:430px;margin:12vh auto}#gate a{color:#32c998}#emoji button{padding:7px}#curve{width:100%;height:auto}article{padding:14px 0;border-bottom:1px solid #71829a44}#composer{width:min(96vw,680px);max-height:94dvh;overflow:auto}#draft,#invites{width:100%;padding:14px;border-radius:16px;background:var(--soft);font:inherit;color:var(--ink);resize:vertical;box-sizing:border-box}#draft{min-height:36vh}#legend46,#stickers,.tools46{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}#legend46 span{font-size:12px}#release img,#preview{width:100%;display:block;margin-top:12px;border-radius:14px}#release a{color:var(--mint);word-break:break-all}.tools46>*{flex:auto;padding:7px}#chart{height:285px}#tickets{display:flex;overflow:auto;gap:7px}#tickets button{white-space:nowrap;flex:none}body{overflow-x:hidden}</style></head>
 <body><section id="gate"><h1>JX · 模拟研究室</h1><p><a href="https://jx-paper-beta.gabledanchor1024.chatgpt.site/signin-with-chatgpt?return_to=%2Fpreview46" target="_top">用 ChatGPT 已验证邮箱登录</a></p><p>网页首次激活填写邀请码。独立端请从网页登录后进入「我的」生成设备验证码。</p><input id="pin" placeholder="邀请码或设备验证码"><button class="primary wide gap" id="login">登录并激活</button><p id="error"></p></section><main hidden>
 <header><div class="row"><div class="mark">JX</div><div><h1>JX 自动交易机器人</h1><small>移动版 · v4.6.0</small></div></div><span class="tag" id="badge">本地模拟</span></header>
-<button id="bulletin"><span>V4.6 公告</span>AI 扫描 · 回测与账号反馈<em>查看反馈 ›</em></button>
+<button id="bulletin"><span>V4.6 公告</span>大户仓位 · 潜力币 · 持仓线<em>查看反馈 ›</em></button>
 <dialog id="news"><div class="spread"><span class="tag">JX · 4.6.0</span><button id="dismiss">关闭</button></div>
 <select id="editions"></select><p id="release"></p><pre id="counts"></pre>
 <div class="row grow gap"><button id="like">赞 · —</button><button id="dislike">踩 · —</button></div>
@@ -80,8 +80,6 @@ dialog textarea{width:100%;resize:vertical;font:inherit;font-size:16px;border-ra
 <label>反转离场 · 持仓满指定时间后检查<select id="hold"><option value="0">关闭</option><option value="15">15 分钟</option><option value="30">30 分钟</option><option value="60">60 分钟</option><option value="120">120 分钟</option></select></label>
 <p class="hint">在线按币安档位取低值，仅实盘启用日预算、持仓上限和冷却。离线演练仅用合成行情和演示档位。模拟不计算强平和实际资金费。反转离场仅前台运行。</p>
 <button class="wide" id="fetchTier">重新获取币安档位</button>
-<button class="wide" id="oneX" hidden>缺档位时用练习杠杆 · 关</button>
-<p class="hint">仅在查不到该合约档位时生效。使用实时行情，使用本页申请的 1–125×，仅供模拟，不代表交易所实际上限。有效档位恢复后，新仓将重新使用设定的杠杆上限。</p>
 <p id="tierState"  class="hint">等待逐币档位</p>
 <button id="importTiers" class="wide">导入电脑导出的档位 JSON</button><input hidden id="tierFile" type="file" accept=".json">
 <button class="primary wide" id="save">应用到下次开仓</button><p id="scan" class="gap hint">自动模拟未启动</p></section>
@@ -213,14 +211,8 @@ function render(){
  small.textContent=offline?'演练行情 · 无资金费率':f&&f.p===p&&f.due>Date.now()+clock&&Date.now()-f.at<45000?('费率 '+(f.rate*100).toFixed(5)+'% · '+new Date(f.due).toLocaleTimeString()+' 预计'+(f.net<0?'支付 ':'收取 ')+Math.abs(f.net).toFixed(6)+' U'):'资金费率暂不可用';
  pos.append(small)
 }
-let tierData=null,imported=null,tierBusy=false,allowOne=false,tierError='等待档位';
+let tierData=null,imported=null,tierBusy=false,tierError='等待档位';
 try{imported=JSON.parse(localStorage.getItem(me.badge+'jxTier45')||'null');if(imported?.format!=='JX-tiers-1'||!imported?.tiers)imported=null}catch{imported=null}
-$('oneX').onclick=()=>{
- if(offline)return toast('演练已有独立档位');
- stop();allowOne=!allowOne;
- $('oneX').textContent='缺档位时用练习杠杆 · '+(allowOne?'开':'关');
- render();toast('设置只在本次页面生效，自动模拟需重新启动')
-};
 $('fetchTier').onclick=()=>{if(offline)return toast('当前为离线演练');updateTiers()};
 
 function parseTiers(raw){
@@ -280,7 +272,7 @@ $('tierFile').onchange=async e=>{
  let x=JSON.parse(await f.text());
  if(x.format!=='JX-tiers-1'||!Number.isFinite(x.time)||Math.abs(Date.now()-x.time)>=900000||x.time>Date.now()+3000||!x.tiers||!Object.keys(x.tiers).length)throw Error();
  for(let k of Object.keys(x.tiers))if(!nameOK(k)||!resolveTier(x.tiers[k],125,1))delete x.tiers[k];if(!Object.keys(x.tiers).length)throw Error();
- stop();imported=x;try{localStorage.setItem(me.badge+'jxTier45',JSON.stringify(x))}catch{}showMarket();toast('已导入快照，15 分钟有效。自动模拟需重新启动')
+ imported=x;try{localStorage.setItem(me.badge+'jxTier45',JSON.stringify(x))}catch{}showMarket();toast('已导入快照，15 分钟内有效。')
  }catch{toast('请导入刚从 JX 电脑端导出的有效档位文件')}
 };
 function enter(s,d,why){
@@ -288,14 +280,14 @@ function enter(s,d,why){
  let lev=tier(s,c);if(!lev)return toast(activeTiers(s)?'档位无效或保证金过大，请检查设置':'请在策略页同步或导入有效档位');
  let qty=c.margin*lev/v,fee=v*qty*.0005;if(!Number.isFinite(fee+qty+v*(c.tp+c.sl))||qty<=0)return toast('数量无效');
  let rate=offline?null:activeTiers(s)?.tiers[s]?.find(([lo,hi])=>c.margin*lev>=+(lo||0)&&c.margin*lev<hi)?.[3];
- state.wallet-=fee;if(state.pos)state.extra=[...(state.extra||[]),state.pos];state.pos={s,d,lev,mm:Number.isFinite(rate)&&rate>=0&&rate<1?rate:null,practice:!offline&&!activeTiers(s),opened:Date.now(),hold:c.hold||0,style:c.strategy,entry:v,qty,margin:c.margin,fee,tp:Math.max(Number.MIN_VALUE,v*(1+d*c.tp/100)),sl:Math.max(Number.MIN_VALUE,v*(1-d*c.sl/100))};persist();render();toast(why+' · '+s+(d===1?' 做多':' 做空'));subscribe()
+ state.wallet-=fee;if(state.pos)state.extra=[...(state.extra||[]),state.pos];state.pos={s,d,lev,mm:Number.isFinite(rate)&&rate>=0&&rate<1?rate:null,practice:!offline&&!activeTiers(s),opened:Date.now(),hold:c.hold||0,style:c.strategy,entry:v,qty,margin:c.margin,fee,tp:Math.max(Number.MIN_VALUE,v*(1+d*c.tp/100)),sl:Math.max(Number.MIN_VALUE,v*(1-d*c.sl/100))};persist();render();toast(why+' · '+s+(d===1?' 做多':' 做空'));draw()
 }
 function exit(reason,p=state.pos){
  let v=p&&quote(p.s);if(!v)return toast('暂无新报价，模拟平仓未执行');
  let net=p.qty*p.d*(v-p.entry)-p.fee-v*p.qty*.0005;
  state.wallet+=net+p.fee;state.total++;if(net>0)state.wins++;
  state.history.unshift({s:p.s,d:p.d,exit:v,net,time:Date.now(),reason});state.history=state.history.slice(0,300);let keep=positions().filter(x=>x!==p);state.pos=keep.shift()||null;state.extra=keep;state.cool=0;draw();
- persist();render();historyView();toast(reason+' · 净盈亏 '+signed(net)+' U');subscribe()
+ persist();render();historyView();toast(reason+' · 净盈亏 '+signed(net)+' U');draw()
 }
 $('close').onclick=()=>exit('手动平仓');
 function historyView(){
@@ -445,7 +437,7 @@ function showMarket(){candidates();
  $('marketTiers').textContent=offline?'演练档位 125×':tierBusy&&!count?'正在同步档位…':marketAt?'有行情的 USDT 永续 · 档位覆盖 '+count+'/'+market.length:'等待行情';
  let list=sorted(category).filter(x=>x.s.includes($('filter').value.toUpperCase().trim())&&(category===2||(category===0?x.pct>0:x.pct<0)));
  $('markets').replaceChildren();if(!list.length)$('markets').textContent='暂无符合条件的合约';
- for(let item of list.slice(0,limit)){let b=document.createElement('button');b.className='market';for(let t of [item.s,px(item.v),fmt(item.pct,2)+'%']){let v=document.createElement('span');v.textContent=t;if(t===item.s){let cap=document.createElement('small');cap.style.display='block';cap.textContent=offline?'演练 10×':book[t]?.[0]?.[2]?book[t][0][2]+'×':'缺档位';v.append(cap)}b.append(v)}color(b.lastChild,item.pct);b.onclick=()=>selectPair(item.s);$('markets').append(b)}
+ for(let item of list.slice(0,limit)){let b=document.createElement('button');b.className='market';for(let t of [item.s,px(item.v),fmt(item.pct,2)+'%']){let v=document.createElement('span');v.textContent=t;if(t===item.s){let cap=document.createElement('small');cap.style.display='block';cap.textContent=offline?'演练 125×':book[t]?.[0]?.[2]?book[t][0][2]+'×':'缺档位';v.append(cap)}b.append(v)}color(b.lastChild,item.pct);b.onclick=()=>selectPair(item.s);$('markets').append(b)}
  $('more').hidden=limit>=list.length
 }
 $('filter').oninput=()=>{limit=30;showMarket()};$('more').onclick=()=>{limit+=30;showMarket()};
@@ -564,7 +556,7 @@ async function init(){
  let id=++gen;polling=false;stop();state=read();market=[];marketAt=0;prices.clear();clock=0;fields();historyView();$('badge').textContent=offline?'离线演练':'本地模拟';$('offline').textContent=offline?'返回币安行情':'切换到离线演练';
  $('pair').replaceChildren(new Option(state.pos?.s||'BTCUSDT'));selectPair(state.pos?.s||'BTCUSDT');render();
  if(!offline){updateTiers();try{let t=Date.now(),stamp=await get('time');if(id!==gen)return;clock=stamp.serverTime-(t+Date.now())/2}catch{}}
- if(id===gen){await refresh();if(id===gen&&!document.hidden&&!auto)$('auto').click()}
+ if(id===gen){let startId=runId;await refresh();if(id===gen&&startId===runId&&!document.hidden&&!auto)$('auto').click()}
 }
 $('offline').onclick=()=>{offline=!offline;init()};
 let wasActive=false;document.addEventListener('visibilitychange',()=>{if(document.hidden){wasActive=auto;stop();feedGen++;socket?.close()}else{subscribe();refresh();loadChart();poll();if(wasActive&&!auto)$('auto').click()}});
@@ -669,6 +661,7 @@ async function sweep(){
  for(let x of rows){
  if(!x.d||Date.now()+clock-end>55000)continue;
  let s=x.s;
+ if(id!==runId||!auto||document.hidden)return;
  let held=findPos(s);if(held){if(held.d===-x.d)exit('AI 反向共振',held);continue}
  if(!offline&&!activeTiers(s))continue;
  if(offline)tick(s,fake(s,'1m').at(-1)[4]);
@@ -774,6 +767,6 @@ $('testRun').onclick=backtest;
 $('boot').hidden=true;init();
 if(location.hash==='#news')$('bulletin').click();
 if(['#device','#admin'].includes(location.hash))tab('我的');
-if(location.hash==='#lab')tab('策略');
+if(location.hash==='#lab')tab('策略');if(location.hash==='#market')tab('行情');
 }
 </script></body></html>
