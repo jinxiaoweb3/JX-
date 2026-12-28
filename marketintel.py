@@ -1,6 +1,8 @@
 """Optional read-only inputs. No account or order submission endpoints."""
 import base64,hashlib,hmac,json,logging,math,re,secrets,threading,time
 import urllib.request as http
+from urllib.parse import urlsplit
+import quota
 from urllib.parse import urlencode
 from urllib.error import HTTPError
 from email.utils import parsedate_to_datetime
@@ -16,9 +18,20 @@ class Fixed(http.HTTPRedirectHandler):
     def redirect_request(self,*args):return None
 
 def read(url,headers=None,limit=1500000):
-    req=http.Request(url,headers={'User-Agent':'JX/3.12',**(headers or {})})
-    with http.build_opener(Fixed()).open(req,timeout=4) as r:
-        raw=r.read(limit+1)
+    req=http.Request(url,headers={'User-Agent':'JX/3.13',**(headers or {})})
+    target=urlsplit(url)
+    shared=target.hostname=='fapi.binance.com'
+    if shared:
+        import pulse
+        quota.check(pulse.ROOT,target.hostname,pulse.Halt)
+    try:
+        with http.build_opener(Fixed()).open(req,timeout=4) as r:
+            raw=r.read(limit+1)
+    except HTTPError as exc:
+        if shared and exc.code in (418,429):
+            try:quota.check(pulse.ROOT,target.hostname,pulse.Halt,exc,target.path)
+            except pulse.Halt as msg:logging.warning('%s',msg)
+        raise
     if len(raw)>limit:raise ValueError()
     return raw
 

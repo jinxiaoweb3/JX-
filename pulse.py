@@ -1,6 +1,6 @@
 """JX 自动交易机器人 | Python 3.10+ | python pulse.py --help"""
 import argparse, datetime as dt, getpass, hashlib, hmac, json, logging, math, os
-import ssl,quotes,marketintel
+import quota,ssl,quotes,marketintel
 TLS=ssl.create_default_context()
 import socket, time, urllib.parse, urllib.request, urllib.error, uuid
 from decimal import Decimal as D
@@ -48,6 +48,8 @@ class API:
     def now(self):
         return int(time.time()*1000)+self.offset
     def call(self,path,method='GET',signed=False,coin=False,**kw):
+        host='dapi.binance.com' if coin else urllib.parse.urlsplit(self.base).hostname
+        quota.check(ROOT,host,Halt)
         headers={}
         if signed:
             if self.mode=='paper': raise Halt('模拟模式禁止签名请求')
@@ -68,9 +70,11 @@ class API:
             else:
                 response=urllib.request.urlopen(req,timeout=6,context=TLS)
             with response as resp:
-                return json.load(resp)
+                data=json.load(resp)
+                quota.observe(host,getattr(resp,"headers",{}),data)
+                return data
         except urllib.error.HTTPError as e:
-            if e.code in (418,429): raise Halt('请求限频，停止并核查持仓') from None
+            if e.code in (418,429): quota.check(ROOT,host,Halt,e,path)
             try: code=json.loads(e.read()).get('code')
             except Exception: code=None
             raise Reject(code if code is not None else 'HTTP %d'%e.code) from None
@@ -197,6 +201,9 @@ class Session:
         due=0
         while not stop.is_set():
             try:
+                if not self.feed.wanted:
+                    stop.wait(.5)
+                    continue
                 raw=api.call('v2/ticker/price')
                 self.prices={r['symbol']:(float(r['price']),time.time()) for r in raw}
             except Halt:
@@ -373,10 +380,12 @@ class Scanner:
             with self.lock:
                 now=time.monotonic()
                 while self.times and self.times[0]<now-60.1: self.times.popleft()
-                if len(self.times)<1600:
+                interval=quota.spacing('dapi.binance.com' if g=='CM' else urllib.parse.urlsplit(getattr(self.api,'base','https://fapi.binance.com')).hostname)
+                if not self.times or now-self.times[-1]>=interval:
                     self.times.append(now)
                     break
-            time.sleep(.2)
+                delay=interval-(now-self.times[-1])
+            self.stop.wait(max(.001,delay))
         data=self.api.call('klines',coin=g=='CM',symbol=s,interval=str(n)+'m',limit=79,endTime=end//(60000*n)*(60000*n)-1)
         a=[list(map(float,x[:7])) for x in data if x[6]<end]
         if len(a)<60: raise ValueError('history')
@@ -412,7 +421,8 @@ class Scanner:
                     if not strat.confirmed(self.rule,row['side'],oi,vote):
                         row.update(side=0,status='ok',filtered='未确认')
                     else:row['oi_value']=oi
-        except Halt:
+        except Halt as exc:
+            if str(exc)!='扫描停止':self.failure_reason=str(exc)
             self.stop.set()
             raise
         except Exception as e:
@@ -459,7 +469,7 @@ class Scanner:
         if getattr(self,'streaming',False):
             self.feed.subscribe({s for g,s,m,t in jobs})
         if not self.cache:logging.info("正在扫描 %d 个合约，首次加载需要几分钟",len(jobs))
-        with ThreadPoolExecutor(max_workers=18) as workers:
+        with ThreadPoolExecutor(max_workers=8) as workers:
             from concurrent.futures import as_completed
             session=getattr(self,'session',None)
             start=time.monotonic()
@@ -531,9 +541,10 @@ class Scanner:
             prev=end
             try: self.cycle(end)
             except Halt as exc:
-                if str(exc)=="扫描停止": return
+                self.failure_reason=getattr(self,'failure_reason',str(exc))
+                if self.failure_reason=="扫描停止": return
                 self.failed=True
-                logging.error('触发限频，暂停新开仓，检查账户后重启')
+                logging.error('%s，暂停新开仓',self.failure_reason)
                 return
             except Exception as e:
                 logging.error('全市场扫描失败 %s，本轮不下单',failure(e))
@@ -976,7 +987,8 @@ def run(mode,keys=None,stop=None,cfg=None,report=None,session=None):
             m.style=(cfg or Settings()).rule.style
             m.shutdown=stop
             m.notice=getattr(session,'notice',None)
-            m.sync()
+            if team and mode=='paper':m.offset=team[0].offset
+            else:m.sync()
             if mode=='paper':b,alias=LIMIT,'paper'+str(i)
             else:
                 b,free=m.balance()
@@ -1077,7 +1089,7 @@ def drive(team,pool,scanner,stop,cfg):
             stop.wait(1)
             continue
         result=scanner.result
-        if scanner.failed:raise Halt('行情扫描已停止，请检查限频')
+        if scanner.failed:raise Halt(getattr(scanner,'failure_reason','行情扫描已停止，请检查限频'))
         if not result or result[0]<=last:
             scanner.wake.wait(.2 if api.mode=='paper' else .5)
             scanner.wake.clear()

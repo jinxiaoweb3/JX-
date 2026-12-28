@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#09121e">
-<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="JX 量化"><meta name="referrer" content="no-referrer">
 <title>JX 自动交易机器人 · 手机版</title>
 <style>
 :root{color-scheme:dark;--bg:#09121e;--card:#142337;--soft:#20334b;--ink:#f1f6ff;--muted:#a3b6cf;--mint:#5deabc;--red:#ff9295}
@@ -26,9 +26,11 @@ nav button{flex:1;color:var(--muted);font-size:12px;padding:3px 0;background:non
 #note{font-size:12px;color:#f1c382;min-height:0;margin:0 0 9px;overflow-wrap:anywhere}#toast{position:fixed;z-index:5;left:50%;bottom:100px;transform:translateX(-50%);background:#eff7fd;color:#092338;border-radius:15px;padding:12px;width:min(90%,425px);text-align:center;box-shadow:0 12px 40px #0006}
 a{color:var(--mint)}[hidden]{display:none!important}.warn{color:#ffcb86}#pair{font-weight:700;max-width:64%;font-size:17px}#records{max-height:400px;overflow:auto}
 @media(max-width:360px){section{padding:12px}h1{font-size:16px}button{padding:9px}main{padding-inline:9px}.tabs button{padding:5px}.market{font-size:12px}}
+body{font-size:16px}input,select{font-size:16px}#health{font-size:13px;margin-right:5px;line-height:1.55}#lookup{margin-top:9px}.hint{line-height:1.55}#note{overflow-wrap:anywhere}#boot{padding:12px}#boot[hidden]{display:none}
 </style></head>
 <body><main>
-<header><div class="row"><div class="mark">JX</div><div><h1>JX 自动交易机器人</h1><small>移动版 · v3.12.0</small></div></div><span class="tag" id="badge">本地模拟</span></header>
+<header><div class="row"><div class="mark">JX</div><div><h1>JX 自动交易机器人</h1><small>移动版 · v3.13.0</small></div></div><span class="tag" id="badge">本地模拟</span></header>
+<div id="boot" class="hint">若一直停留在这里，请用 Safari 或 Chrome 打开 HTTPS 版，文件预览可能不执行脚本。</div>
 <div id="note" role="status"></div>
 <div data-view="交易">
 <section class="money">
@@ -37,6 +39,7 @@ a{color:var(--mint)}[hidden]{display:none!important}.warn{color:#ffcb86}#pair{fo
 <div class="spread"><span>浮盈亏 <b id="float">—</b></span><span>累计已结算 <b id="profit">0.0000</b></span></div>
 </section>
 <section>
+<div class="spread"><small id="health" role="status">连接行情中…</small><button class="tag" id="redial">重连</button></div>
 <input id="lookup" type="search" placeholder="输入合约片段，按回车或从下方选择" aria-label="K线搜索">
 <div class="spread gap"><select id="pair"  aria-label="合约"><option>BTCUSDT</option></select><span id="change" class="muted">24h —</span></div>
 <div class="spread gap"><b class="ticker" id="price">—</b><div class="tabs" id="interval"><button class="on">1m</button><button>5m</button><button>15m</button></div></div>
@@ -67,8 +70,8 @@ a{color:var(--mint)}[hidden]{display:none!important}.warn{color:#ffcb86}#pair{fo
 <section><h2>备份与更新</h2><p class="hint" id="storage">模拟数据保存在本机浏览器。更新或更换浏览器前请先导出备份。</p>
 <div class="row grow gap"><button id="backup">导出备份</button><button id="restore">导入备份</button></div><input type="file" id="file" hidden accept=".json,application/json">
 <button id="check" class="wide primary">检查更新</button>
-<p class="hint gap" id="version">当前版本 3.12.0</p>
-<a id="download" href="https://github.com/jinxiaoweb3/JX-/releases/latest" target="_blank" rel="noopener">打开 GitHub 发布页 ↗</a></section>
+<p class="hint gap" id="version">当前版本 3.13.0</p>
+<a id="download" href="https://github.com/jinxiaoweb3/JX-/releases/latest" target="_blank" rel="noopener">打开 GitHub 发布页</a></section>
 <section><h2>行情来源</h2><p class="hint">默认使用币安公开行情。若网络不通，可切换到独立演练账户体验功能。两种模式的模拟记录分开保存。</p><button id="offline" class="wide gap">切换到离线演练</button>
 <p class="hint">不需要密钥，不连接私人账户。请勿在网页输入 API 密钥。市场有风险，工具不提供投资建议。</p></section>
 </div></main>
@@ -76,6 +79,9 @@ a{color:var(--mint)}[hidden]{display:none!important}.warn{color:#ffcb86}#pair{fo
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
+if(!Array.prototype.at)Object.defineProperty(Array.prototype,'at',{value:function(i){return this[i<0?this.length+i:i]}});
+function deadline(ms){let c=new AbortController();setTimeout(()=>c.abort(),ms);return c.signal}
+
 const $=id=>document.getElementById(id), fmt=(n,k=4)=>Number(n).toFixed(k), signed=n=>(n>0?'+':'')+fmt(n), px=n=>Number(Number(n).toPrecision(8)).toString();
 const api='https://fapi.binance.com/fapi/v1/', repo='jinxiaoweb3/JX-', nameOK=x=>typeof x==='string'&&/^[\p{L}0-9_]{1,40}USDT$/u.test(x);
 const rules=['涨榜做多、跌榜做空。5m 和 15m 均线同向，1m 量比 ≥1.6，突破前 8 根。','顺 5m 和 15m 趋势，1m 收盘重穿 EMA9，量比 ≥1.1。','逆榜方向，5m 趋势确认，1m RSI14 从 30/70 极值区返回，量比 ≥1.5，突破前 2 根。','顺 5m 趋势突破前 3 根，5m OI 增长至少 0.3%。仅在线。','顺 5m、15m 趋势穿回 20 根滚动量价均价。','前 8 根区间不超过 1.2%，顺 5m 趋势放量突破。'];
@@ -99,7 +105,22 @@ for(let b of $('nav').children)b.onclick=()=>tab(b.textContent);
 function fields(){$('hold').value=state.cfg.hold||0;for(let k of ['lev','tp','sl','margin'])$(k).value=state.cfg[k];$('strategy').selectedIndex=state.cfg.strategy;$('strategy').onchange();$('summary').textContent=state.cfg.margin+' U 保证金 · 申请 '+state.cfg.lev+'× · 止盈 '+state.cfg.tp+'% · 止损 '+state.cfg.sl+'%'}
 $('strategy').onchange=()=>$('rule').textContent=rules[$('strategy').selectedIndex];
 $('save').onclick=()=>{let c={strategy:$('strategy').selectedIndex,hold:+$('hold').value};for(let k of ['lev','tp','sl','margin'])c[k]=+$(k).value;if(!validCfg(c))return toast('检查参数：保证金 0.1–50，杠杆 1–125 整数，止盈 0.1–50%，止损 0.1–20%');stop();state.cfg=c;fields();persist();toast('参数已保存，自动模拟需重新启动')};
-async function get(path){if(Date.now()<retryAt)throw Error();let ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),9000);try{let r=await fetch(api+path,{signal:ctrl.signal,credentials:'omit'});if(r.status===429||r.status===418){retryAt=Date.now()+Math.max(60,Number(r.headers.get('Retry-After'))||60)*1000;stop();$('note').textContent='行情限频，已停止自动扫描'}if(!r.ok)throw Error();return await r.json()}finally{clearTimeout(timer)}}
+let restState='请求中',wsAt=0,restAt=0,wsStatus='连接中',restFail=0,wsDelay=2000,throttle='';
+function health(){
+ let wait=Math.ceil((retryAt-Date.now())/1000);
+ $('health').textContent=offline?'离线演练 · 合成数据':(wait>0?throttle+' 等待 '+wait+'s':'历史 '+restState)+' · 推送 '+(wsAt&&Date.now()-wsAt<8000?'正常':wsStatus);
+ $('redial').disabled=offline||wait>0
+}
+async function get(path){
+ if(Date.now()<retryAt)throw Error('cooldown');
+ let r=await fetch(api+path,{signal:deadline(9000),cache:'no-store',credentials:'omit'});
+ if(r.status===429||r.status===418){
+ let n=+(r.headers.get('Retry-After')||0);retryAt=Date.now()+1000*Math.max(n||0,r.status===418?1800:60);
+ throttle='HTTP '+r.status;stop();$('note').textContent='行情限频，已停止自动开仓。请等待倒计时结束。';health()
+ }
+ if(!r.ok)throw Error('HTTP '+r.status);
+ return await r.json()
+}
 function quote(s){let q=prices.get(s);return q&&Date.now()-q.at<8000?q.v:null}
 function tick(s,v,at=Date.now()){
  if(!(v>0&&Number.isFinite(v))||Date.now()-at>8000||at>Date.now()+3000||at<(prices.get(s)?.at||0))return;
@@ -168,7 +189,7 @@ async function updateTiers(){
  if(offline||document.hidden||tierBusy)return;
  tierBusy=true;
  try{
- let r=await fetch('https://www.binance.com/bapi/futures/v1/friendly/future/common/brackets',{credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(9000)});
+ let r=await fetch('https://www.binance.com/bapi/futures/v1/friendly/future/common/brackets',{credentials:'omit',redirect:'error',cache:'no-store',signal:deadline(9000)});
  if(!r.ok)throw Error();
  tierData={time:Date.now(),tiers:parseTiers(await r.json())}
  }catch{}finally{tierBusy=false;showMarket()}
@@ -206,9 +227,9 @@ function historyView(){
 function draw(){
  let c=$('chart'),w=c.clientWidth,h=c.clientHeight;if(!w)return;
  let r=Math.min(devicePixelRatio||1,3);c.width=w*r;c.height=h*r;let g=c.getContext('2d');g.scale(r,r);g.font='11px sans-serif';g.fillStyle='#97aec7';
- if(!bars.length){g.fillText('暂无 K 线 · 可在「我的」切换离线演练',8,h/2);return}
+ if(!bars.length){g.fillText('等待行情 · 可在「我的」切换离线演练',8,h/2);return}
  let a=bars.slice(-46),hi=Math.max(...a.map(x=>x[2])),lo=Math.min(...a.map(x=>x[3])),vol=Math.max(1,...a.map(x=>x[5]));
- let W=w-65,step=W/a.length,y=p=>12+(hi-p)/(hi-lo||1)*(h-68);
+ let W=w-65,step=W/Math.max(12,a.length),y=p=>12+(hi-p)/(hi-lo||1)*(h-68);
  for(let i=0;i<=3;i++){let n=hi-(hi-lo)*i/3;g.fillStyle='#2a3d55';g.fillRect(0,y(n),W,1);g.fillStyle='#96b0cd';g.fillText(px(n),W+5,y(n)+4,60)}
  a.forEach((b,i)=>{let x=step*(i+.5);g.fillStyle=b[4]>=b[1]?'#56e6b7':'#ff8886';g.fillRect(x,y(b[2]),1,Math.max(1,y(b[3])-y(b[2])));g.fillRect(x-step*.32,Math.min(y(b[1]),y(b[4])),step*.67,Math.max(1,Math.abs(y(b[1])-y(b[4]))));g.globalAlpha=.48;g.fillRect(x-step*.32,h-18,step*.67,-b[5]/vol*29);g.globalAlpha=1});
  g.fillStyle='#9ab1c9';for(let i of [0,Math.floor(a.length/2),a.length-1])g.fillText(new Date(a[i][0]).toTimeString().slice(0,5),Math.max(0,i*step-10),h-2);
@@ -224,33 +245,49 @@ async function candles(s,p){
  if(!Array.isArray(raw)||!raw.length)throw Error();
  return raw.map(b=>{let a=b.slice(0,7).map(Number);if(a.length!==7||!a.every(Number.isFinite)||a[4]<=0)throw Error();return a})
 }
+function pushBar(old,b){
+ if(!b.every(Number.isFinite)||b[4]<=0||b[2]<b[3]||b[6]-b[0]+1!==parseInt(period)*60000)return old;
+ let prev=old.at(-1);
+ if(!prev||b[0]>prev[6]+1)return [b];
+ if(b[0]===prev[0]&&b[5]>=prev[5])return [...old.slice(0,-1),b];
+ if(b[0]===prev[6]+1)return [...old,b].slice(-80);
+ return old
+}
 async function loadChart(){
  let id=++chartGen;
  try{let a=await candles(pair,period);if(id!==chartGen)return;
- if(bars.length&&bars.at(-1)[0]===a.at(-1)[0]&&bars.at(-1)[5]>a.at(-1)[5])a[a.length-1]=bars.at(-1);
- bars=a;draw()
- }catch{if(id===chartGen){bars=[];draw();$('note').textContent='K 线暂不可用，请检查行情网络。'}}
+ for(let row of bars.slice(-2))if(row[0]>=a.at(-1)[0])a=pushBar(a,row);
+ bars=a;restAt=Date.now();restFail=0;restState='正常';draw()
+ }catch(e){
+ if(id!==chartGen)return;
+ restFail=Date.now();restState=/^HTTP /.test(e.message)?e.message:e.name==='AbortError'?'超时':'网络或跨域失败';
+ if(!wsAt||Date.now()-wsAt>8000)$('note').textContent='历史行情不可用。已有图表可能过期，请检查网络与浏览器权限。';
+ draw()
+ }finally{health()}
 }
 function subscribe(){
- let id=++feedGen;socket?.close();if(offline||document.hidden)return;
+ let id=++feedGen;socket?.close();wsStatus='连接中';wsAt=0;if(offline||document.hidden)return;
+ if(Date.now()<retryAt){setTimeout(()=>{if(id===feedGen)subscribe()},retryAt-Date.now()+500);return}
  let names=[...new Set([pair,state.pos?.s].filter(Boolean))],topics=names.map(s=>s.toLowerCase()+'@aggTrade');topics.push(pair.toLowerCase()+'@kline_'+period);
  try{
  const ws=socket=new WebSocket('wss://fstream.binance.com/market/stream');
+ const timeout=setInterval(()=>{if(id!==feedGen||ws.readyState>=2){clearInterval(timeout);return}if(Date.now()-wsAt>15000)ws.close()},16000);
+ ws.onerror=()=>{if(id===feedGen)wsStatus='连接异常'};
  ws.onopen=()=>{if(id===feedGen)ws.send(JSON.stringify({method:'SUBSCRIBE',params:topics,id:1}))};
  ws.onmessage=ev=>{if(id!==feedGen)return;let m=JSON.parse(ev.data).data;if(!m||!names.includes(m.s)||!Number.isFinite(+m.E))return;
  if(m.e==='aggTrade')tick(m.s,+m.p,+m.E-clock);
- if(m.e==='kline'&&m.s===pair&&m.k.i===period&&bars.length){
+ if(m.e==='kline'&&m.s===pair&&m.k.i===period&&Math.abs(m.E-clock-Date.now())<10000){
  let k=m.k,b=[k.t,k.o,k.h,k.l,k.c,k.v,k.T].map(Number),prev=bars.at(-1);
  if(!b.every(Number.isFinite))return;
- if(b[0]===prev[0]&&b[5]>=prev[5])bars[bars.length-1]=b;
- else if(b[0]===prev[6]+1){bars.push(b);bars=bars.slice(-80)}
- else if(b[0]>prev[6]+1)loadChart();draw()}
+ wsDelay=2000;wsAt=Date.now();wsStatus='停顿';bars=pushBar(bars,b);
+ if(restFail&&bars.length<3&&Date.now()>=retryAt)$('note').textContent='推送已连接，正在逐根积累 K 线。历史请求未恢复。';
+ draw();health()}
  };
- ws.onclose=()=>{if(id===feedGen)setTimeout(()=>{if(id===feedGen)subscribe()},6000)}
- }catch{}
+ ws.onclose=()=>{clearInterval(timeout);if(id!==feedGen)return;wsStatus='已断开';health();setTimeout(()=>{if(id===feedGen)subscribe()},wsDelay);wsDelay=Math.min(60000,wsDelay*2)}
+ }catch{wsStatus='浏览器不可用';health()}
 }
 function selectPair(s){
- if(!nameOK(s))return;pair=s;$('pair').value=s;bars=[];draw();change();subscribe();loadChart();poll();tab('交易')
+ if(!nameOK(s))return;pair=s;$('pair').value=s;bars=[];restState='请求中';restAt=restFail=0;draw();change();subscribe();loadChart();poll();tab('交易')
 }
 function narrow(){
  let q=$('lookup').value.trim().toUpperCase().replace('/','');
@@ -261,7 +298,7 @@ function narrow(){
 }
 $('lookup').oninput=narrow;
 $('lookup').onkeydown=e=>{if(e.key==='Enter'){
- let a=narrow();if(!a.length)return toast('没有匹配合约');
+ let a=narrow();if(!a.length){let s=$('lookup').value.trim().toUpperCase().replace('/','');if(!s.endsWith('USDT'))s+='USDT';if(nameOK(s)&&!marketAt){$('lookup').value='';selectPair(s);narrow();return}return toast('没有匹配合约')}
  if(a.length>1&&a[0]!==$('lookup').value.trim().toUpperCase()+'USDT')return toast('请从下拉列表选择匹配合约');
  $('lookup').value='';selectPair(a[0]);narrow();$('lookup').blur()}};
 $('pair').onchange=e=>{let s=e.target.value;$('lookup').value='';selectPair(s);narrow()};
@@ -329,8 +366,8 @@ function signal(data,style,d,end){
 }
 async function growing(s,end){
  if(offline||Date.now()<retryAt)return false;
- let r=await fetch('https://fapi.binance.com/futures/data/openInterestHist?period=5m&limit=4&symbol='+encodeURIComponent(s)+'&endTime='+end,{credentials:'omit',signal:AbortSignal.timeout(5000)});
- if(r.status===429||r.status===418){retryAt=Date.now()+300000;stop();return false}
+ let r=await fetch('https://fapi.binance.com/futures/data/openInterestHist?period=5m&limit=4&symbol='+encodeURIComponent(s)+'&endTime='+end,{credentials:'omit',signal:deadline(5000)});
+ if(r.status===429||r.status===418){retryAt=Math.max(retryAt,Date.now()+(r.status===418?1800000:300000));throttle='OI '+r.status;stop();return false}
  if(!r.ok)return false;
  let a=(await r.json()).filter(x=>x.symbol===s&&x.timestamp<=end).sort((x,y)=>x.timestamp-y.timestamp);
  let x=a.at(-2),y=a.at(-1);
@@ -384,11 +421,11 @@ $('file').onchange=async e=>{
 };
 $('check').onclick=async()=>{
  $('version').textContent='正在检查…';
- try{let r=await fetch('https://api.github.com/repos/'+repo+'/releases/latest',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(10000)}),a=await r.json(),tag=a.tag_name;
+ try{let r=await fetch('https://api.github.com/repos/'+repo+'/releases/latest',{cache:'no-store',credentials:'omit',signal:deadline(10000)}),a=await r.json(),tag=a.tag_name;
  if(!/^v\d+\.\d+\.\d+$/.test(tag)||!a.assets.some(t=>t.name==='JX-Mobile.html'))throw Error();
- let newer=tag.slice(1).localeCompare('3.12.0','en',{numeric:true})>0;
- $('version').textContent=newer?'有新版本 '+tag+'，请先导出备份，下载新版后导入。':'当前已是最新版本 3.12.0';
- if(newer){$('download').href='https://github.com/'+repo+'/releases/download/'+tag+'/JX-Mobile.html';$('download').textContent='下载 '+tag+' ↗'}
+ let newer=tag.slice(1).localeCompare('3.13.0','en',{numeric:true})>0;
+ $('version').textContent=newer?'有新版本 '+tag+'，请先导出备份，下载新版后导入。':'当前已是最新版本 3.13.0';
+ if(newer){$('download').href='https://github.com/'+repo+'/releases/download/'+tag+'/JX-Mobile.html';$('download').textContent='下载 '+tag+''}
  }catch{$('version').textContent='检查失败，请在 GitHub 发布页核对版本。'}
 };
 async function init(){
@@ -428,6 +465,9 @@ setInterval(()=>{poll();scan();manage()},1000);
 setInterval(updateTiers,300000);
 setInterval(()=>{if(!document.hidden&&!$('marketTiers').closest('[data-view]').hidden)showMarket()},15000);
 setInterval(()=>{if(!document.hidden)refresh()},60000);
-setInterval(()=>{if(!document.hidden)loadChart()},15000);
+setInterval(()=>{if(!document.hidden&&!offline&&Date.now()>=retryAt&&Date.now()-restAt>=60000&&Date.now()-restFail>=30000)loadChart()},15000);
+$('redial').onclick=async()=>{if(Date.now()<retryAt)return;wsDelay=2000;subscribe();loadChart();refresh();poll();updateTiers()};
+setInterval(health,1000);
+$('boot').hidden=true;
 init()
 </script></body></html>

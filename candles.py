@@ -1,3 +1,4 @@
+import quantui
 from desktools import paint,Capsule
 """Read-only Tk candlestick view. No trading client or credentials."""
 import tkinter as tk
@@ -54,6 +55,7 @@ class Chart:
         for p in ('查看','1m','5m','15m'):
             b=Capsule(line,p,self.request,None if p=='查看' else self.period,p,width=54)
             b.pack(side='left',padx=2)
+        Capsule(line,'AI 量化',lambda:quantui.open_panel(self),width=84,primary=True).pack(side='left',padx=3)
         for t,col in [('EMA 9',paint('#f5bf65')),('EMA 21',paint('#aa9aff'))]:
             tk.Label(line,text=t,bg=card,fg=col,font=self.font).pack(side='left',padx=6)
         self.status=tk.StringVar()
@@ -119,6 +121,8 @@ class Chart:
             self.draw()
             self.status.set('正在加载行情…')
         self.due=0
+
+        return key
 
     def poll(self):
         while not self.catalog_q.empty():
