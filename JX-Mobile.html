@@ -29,7 +29,7 @@ a{color:var(--mint)}[hidden]{display:none!important}.warn{color:#ffcb86}#pair{fo
 body{font-size:16px}input,select{font-size:16px}#health{font-size:13px;margin-right:5px;line-height:1.55}#lookup{margin-top:9px}.hint{line-height:1.55}#note{overflow-wrap:anywhere}#boot{padding:12px}#boot[hidden]{display:none}
 </style></head>
 <body><main>
-<header><div class="row"><div class="mark">JX</div><div><h1>JX 自动交易机器人</h1><small>移动版 · v3.14.0</small></div></div><span class="tag" id="badge">本地模拟</span></header>
+<header><div class="row"><div class="mark">JX</div><div><h1>JX 自动交易机器人</h1><small>移动版 · v3.14.1</small></div></div><span class="tag" id="badge">本地模拟</span></header>
 <div id="boot" class="hint">若一直停留在这里，请用 Safari 或 Chrome 打开 HTTPS 版，文件预览可能不执行脚本。</div>
 <div id="note" role="status"></div>
 <div data-view="交易">
@@ -73,7 +73,7 @@ body{font-size:16px}input,select{font-size:16px}#health{font-size:13px;margin-ri
 <section><h2>备份与更新</h2><p class="hint" id="storage">模拟数据保存在本机浏览器。更新或更换浏览器前请先导出备份。</p>
 <div class="row grow gap"><button id="backup">导出备份</button><button id="restore">导入备份</button></div><input type="file" id="file" hidden accept=".json,application/json">
 <button id="check" class="wide primary">检查更新</button>
-<p class="hint gap" id="version">当前版本 3.14.0</p>
+<p class="hint gap" id="version">当前版本 3.14.1</p>
 <a id="download" href="https://github.com/jinxiaoweb3/JX-/releases/latest" target="_blank" rel="noopener">打开 GitHub 发布页</a></section>
 <section><h2>行情来源</h2><p class="hint">默认使用币安公开行情。若网络不通，可切换到独立演练账户体验功能。两种模式的模拟记录分开保存。</p><button id="offline" class="wide gap">切换到离线演练</button>
 <p class="hint">不需要密钥，不连接私人账户。请勿在网页输入 API 密钥。市场有风险，工具不提供投资建议。</p></section>
@@ -441,8 +441,8 @@ $('check').onclick=async()=>{
  $('version').textContent='正在检查…';
  try{let r=await fetch('https://api.github.com/repos/'+repo+'/releases/latest',{cache:'no-store',credentials:'omit',signal:deadline(10000)}),a=await r.json(),tag=a.tag_name;
  if(!/^v\d+\.\d+\.\d+$/.test(tag)||!a.assets.some(t=>t.name==='JX-Mobile.html'))throw Error();
- let newer=tag.slice(1).localeCompare('3.14.0','en',{numeric:true})>0;
- $('version').textContent=newer?'有新版本 '+tag+'，请先导出备份，下载新版后导入。':'当前已是最新版本 3.14.0';
+ let newer=tag.slice(1).localeCompare('3.14.1','en',{numeric:true})>0;
+ $('version').textContent=newer?'有新版本 '+tag+'，请先导出备份，下载新版后导入。':'当前已是最新版本 3.14.1';
  if(newer){$('download').href='https://github.com/'+repo+'/releases/download/'+tag+'/JX-Mobile.html';$('download').textContent='下载 '+tag+''}
  }catch{$('version').textContent='检查失败，请在 GitHub 发布页核对版本。'}
 };

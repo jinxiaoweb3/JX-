@@ -47,14 +47,22 @@ class Update(unittest.TestCase):
             return
         root=tk.Tk()
         try:
+            root.update()
             ui=SimpleNamespace(root=root,channel=alerts.Channel())
             w=desktools.hooks(ui)
+            w.deiconify()
+            root.update()
             table=next(x for x in children(w) if isinstance(x,ttk.Treeview))
             entry=next(x for x in children(w) if isinstance(x,ttk.Entry))
             entry.insert(0,'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=example123456')
             next(x for x in children(w) if getattr(x,'title',None)=='添加到列表').invoke()
-            root.update_idletasks()
-            self.assertTrue(table.winfo_ismapped() and table.bbox('0'))
+            until=time.monotonic()+5
+            while time.monotonic()<until:
+                root.update()
+                if table.winfo_ismapped() and table.bbox('0'):break
+                time.sleep(.02)
+            self.assertTrue(table.winfo_ismapped(),(root.state(),w.state(),w.geometry()))
+            self.assertTrue(table.bbox('0'),table.get_children())
             self.assertIn('123456',str(table.item('0')['values']))
             self.assertNotIn('example',str(table.item('0')['values']))
             self.assertEqual(str(table.master),str(table.pack_info()['in']))
