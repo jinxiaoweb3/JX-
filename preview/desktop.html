@@ -1,0 +1,35 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>JX · Windows 登录授权</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#eaf1fa;background:#0b1220;display:grid;min-height:100vh;place-items:center;font:16px/1.7 system-ui,sans-serif}main{width:min(92%,520px);background:#131e30;border:1px solid #263650;border-radius:24px;padding:clamp(21px,5vw,42px)}header{display:flex;gap:12px;align-items:center;color:#aabdd6}b{border-radius:12px;background:#58e0b7;color:#10242a;padding:8px 12px}h1{font-size:26px;margin:24px 0 8px}p,small{color:#adbed4}input,button,.cta,output{display:block;border:0;border-radius:14px;font:inherit;width:100%;padding:12px 15px;margin:14px 0;background:#20304a;color:white}button,.cta{background:#58e0b7;color:#0c2528;text-decoration:none;text-align:center;font-weight:700;cursor:pointer}button:disabled{opacity:.55}input[type=checkbox]{display:inline;width:auto;margin-right:8px}output{font:17px/1.8 monospace;overflow-wrap:anywhere;text-align:center;user-select:all}a{color:#71dbbf}#status{color:#ffcb84}[hidden]{display:none!important}
+</style></head><body><main><header><b>JX</b> Windows 客户端 · 账号授权</header>
+<h1>登录 JX 桌面端</h1><p>此页只用于验证身份，不读取币安账户、密钥或仓位。</p>
+<a class="cta" id="signin" target="_top" href="/signin-with-chatgpt?return_to=%2Fdesktop" hidden>使用 ChatGPT 验证邮箱</a>
+<section hidden id="invite"><label>首次激活 · 一次性邀请码<input id="code" maxlength="20" autocomplete="off"></label><button id="activate">激活账号</button></section>
+<section hidden id="member"><p id="who"></p><label id="role" hidden><input type="checkbox" id="manage">允许这台电脑发布公告和管理评论</label><button id="issue">生成桌面登录码</button>
+<div id="result" hidden><output id="pin"></output><button id="copy">复制登录码</button><small>仅限本人粘贴至 JX 桌面客户端。一次有效，5 分钟过期。请勿发送给他人。</small></div>
+<p><a id="revoke" href="#">撤销所有已登录设备</a></p></section><p id="status" role="status">正在确认账号…</p><a id="logout" hidden target="_top" href="/signout-with-chatgpt?return_to=%2Fdesktop">切换账号</a>
+</main><script>
+const $=id=>document.getElementById(id),statusLine=$('status');
+async function action(action,data={}){
+ let r=await fetch('/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...data}),redirect:'error',cache:'no-store'});
+ let x=await r.json();
+ if(r.status===401)$('signin').hidden=false;else $('logout').hidden=false;
+ if(r.status===403&&['activate','me'].includes(action))$('invite').hidden=false;
+ if(!r.ok)throw Error(x.error||'授权失败');
+ return x
+}
+async function login(activate=false){
+ try{let x=await action(activate?'activate':'me',{code:$('code').value.trim()});$('code').value='';$('invite').hidden=true;$('member').hidden=false;$('role').hidden=!x.admin;$('who').textContent=x.badge+(x.admin?' · 管理员':' · 成员');statusLine.textContent='普通会话最长 12 小时，管理员会话最长 2 小时。'}catch(e){statusLine.textContent=e.message}
+}
+$('activate').onclick=()=>login(true);
+let timer;
+function reset(){$('pin').textContent='';$('result').hidden=true;clearTimeout(timer)}
+$('manage').onchange=reset;
+$('issue').onclick=async()=>{
+ reset();$('issue').disabled=true;
+ try{let x=await action('desktopCode',{manage:$('manage').checked});$('pin').textContent=x.code;$('result').hidden=false;statusLine.textContent=x.admin?'该码包含公告管理权限，请妥善保管。':'已生成普通桌面登录码。';timer=setTimeout(reset,300000)}catch(e){statusLine.textContent=e.message}finally{$('issue').disabled=false}
+};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('pin').textContent);statusLine.textContent='已复制，请返回 Windows 客户端粘贴。'}catch{statusLine.textContent='请选中登录码，按 Ctrl+C 复制。'}};
+$('revoke').onclick=async e=>{e.preventDefault();if(!confirm('撤销全部设备授权？不会停止本地程序或平仓。'))return;try{await action('revoke');reset();statusLine.textContent='已撤销设备授权。'}catch(e){statusLine.textContent=e.message}};
+window.addEventListener('pagehide',reset);login()
+</script></body></html>

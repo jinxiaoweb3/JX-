@@ -1,3 +1,4 @@
+import desktop from './desktop.html?raw'
 import html from '../JX-Mobile.html?raw'
 const site='https://jx-paper-beta.gabledanchor1024.chatgpt.site'
 const random=()=>crypto.randomUUID().replaceAll('-','')
@@ -8,7 +9,8 @@ const fail=(error,status=403)=>json({error},status)
 export async function handle(req,env){
  const url=new URL(req.url),h=req.headers,device=h.get('X-JX-Device'),now=Date.now()
  if(req.method==='OPTIONS')return new Response(null,{headers:cors})
- if(['/','/preview46'].includes(url.pathname)&&req.method==='GET')return new Response(html,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
+ if(['/','/preview46','/v45'].includes(url.pathname)&&req.method==='GET')return new Response(html,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
+ if(url.pathname==='/desktop'&&req.method==='GET')return new Response(desktop,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"}})
  const db=env.DB,q=(s,...p)=>p.length?db.prepare(s).bind(...p):db.prepare(s)
  let x={}
  if(url.pathname==='/feedback'){
@@ -18,14 +20,24 @@ export async function handle(req,env){
  if(!x||typeof x.action!=='string')return fail('缺少操作',400)
  }else if(!url.pathname.startsWith('/market/')||req.method!=='GET')return fail('路径无效',404)
  let a=x.action,code=await hash(String(x.code||'').trim()),email=h.get('oai-authenticated-user-email')?.trim().toLowerCase(),id=h.get('oai-authenticated-user-id')
+ const grant=await hash('publish:'+String(env.OWNER_EMAIL||'').trim().toLowerCase())
+ if(device==='pairing'&&a==='desktopLogin'){
+ const t=random()+random(),key=await hash(t)
+ const r=await q("INSERT OR IGNORE INTO jx_sessions SELECT ?,key,owner,? + CASE WHEN kind=? THEN 7200000 ELSE 43200000 END FROM jx_codes WHERE kind IN ('desktop',?) AND key=? AND expires>?",key,now,grant,grant,code,now).run()
+ if(!r.meta.changes)return fail('桌面登录码错误、过期或已经使用')
+ let result=await q("SELECT m.badge,s.expires FROM jx_sessions s JOIN jx_members m ON m.uid=s.uid WHERE token=?",key).first()
+ if(!result)return fail('账号未激活')
+ return json({token:t,badge:result.badge,ttl:Math.floor((result.expires-now)/1000)})
+ }
  if(device==='pairing'&&a==='redeem'){
  let token=random()+random()
  let r=await q("INSERT OR IGNORE INTO jx_sessions SELECT ?,key,owner,? FROM jx_codes WHERE kind='pair' AND key=? AND expires>?",await hash(token),now+43200000,code,now).run()
  return r.meta.changes?json({token}):fail('设备验证码无效、过期或已使用')
  }
- let uid=device?(await q('SELECT uid FROM jx_sessions WHERE token=? AND expires>?',await hash(device),now).first())?.uid:email&&id?await hash(id):null
+ let session=device?await q('SELECT s.uid,c.kind FROM jx_sessions s LEFT JOIN jx_codes c ON s.code=c.key WHERE s.token=? AND s.expires>?',await hash(device),now).first():null
+ let uid=device?session?.uid:email&&id?await hash(id):null
  if(!uid)return fail('请使用 ChatGPT 登录或重新配对',401)
- let admin=!device&&!!email&&email===env.OWNER_EMAIL?.trim().toLowerCase()
+ let admin=device?!!env.OWNER_EMAIL&&session?.kind===grant:!!email&&email===env.OWNER_EMAIL?.trim().toLowerCase()
  let member=await q('SELECT badge FROM jx_members WHERE uid=?',uid).first()
  if(!member&&(admin||a==='activate')){
  let badge='JX-'+random().slice(0,10).toUpperCase()
@@ -37,18 +49,28 @@ export async function handle(req,env){
  if(!a)return market(url)
  let profile={...member,admin}
  if(['activate','me'].includes(a))return json(profile)
- if(admin&&a==='invites'){
+ if(!device&&a==='desktopCode'){
+ if(x.manage&&!admin)return fail('仅站点管理员可以授权公告管理')
+ const value=random(),kind=x.manage?grant:'desktop'
+ await q('INSERT INTO jx_codes VALUES(?,?,?,?)',await hash(value),kind,uid,now+300000).run()
+ return json({code:value,admin:!!x.manage})
+ }
+ if(device&&a==='logout'){
+ await q('UPDATE jx_sessions SET expires=0 WHERE token=?',await hash(device)).run()
+ return json({ok:true})
+ }
+ if(!device&&admin&&a==='invites'){
  let codes=Array.from({length:10},()=>random().slice(0,20))
  await db.batch(await Promise.all(codes.map(async c=>q('INSERT INTO jx_codes VALUES(?,?,?,?)',await hash(c),'invite',uid,now+604800000))))
  return json({codes})
  }
  if(!device&&(a==='pair'||admin&&a==='invite')){
  let value=random().slice(0,20)
- await db.batch([q('DELETE FROM jx_codes WHERE expires<=?',now),q('DELETE FROM jx_sessions WHERE expires<=? AND code NOT IN (SELECT key FROM jx_codes)',now),q('INSERT INTO jx_codes VALUES(?,?,?,?)',await hash(value),a,uid,now+(a==='pair'?300000:604800000))])
+ await db.batch([q('DELETE FROM jx_codes WHERE expires<=? AND NOT EXISTS (SELECT 1 FROM jx_sessions s WHERE s.code=jx_codes.key AND s.expires>?)',now,now),q('DELETE FROM jx_sessions WHERE expires<=? AND code NOT IN (SELECT key FROM jx_codes)',now),q('INSERT INTO jx_codes VALUES(?,?,?,?)',await hash(value),a,uid,now+(a==='pair'?300000:604800000))])
  return json({code:value})
  }
  if(!device&&a==='revoke'){
- await db.batch([q("DELETE FROM jx_codes WHERE owner=? AND kind='pair'",uid),q('DELETE FROM jx_sessions WHERE uid=?',uid)])
+ await db.batch([q("DELETE FROM jx_codes WHERE owner=? AND kind!='invite'",uid),q('DELETE FROM jx_sessions WHERE uid=?',uid)])
  return json({ok:true})
  }
  let body=String(x.body||'').trim(),version=x.version||'4.5.0'

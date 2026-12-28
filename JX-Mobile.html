@@ -37,7 +37,7 @@ dialog textarea{width:100%;resize:vertical;font:inherit;font-size:16px;border-ra
 #diagnosis{padding:8px 0;white-space:pre-line}#health{flex:1}#oneX{margin-bottom:7px}
 [hidden]{display:none!important}pre,#release{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}#gate{max-width:430px;margin:12vh auto}#gate a{color:#32c998}#emoji button{padding:7px}#curve{width:100%;height:auto}article{padding:14px 0;border-bottom:1px solid #71829a44}#composer{width:min(96vw,680px);max-height:94dvh;overflow:auto}#draft,#invites{width:100%;padding:14px;border-radius:16px;background:var(--soft);font:inherit;color:var(--ink);resize:vertical;box-sizing:border-box}#draft{min-height:36vh}#legend46,#stickers,.tools46{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}#legend46 span{font-size:12px}#release img,#preview{width:100%;display:block;margin-top:12px;border-radius:14px}#release a{color:var(--mint);word-break:break-all}.tools46>*{flex:auto;padding:7px}#chart{height:285px}#tickets{display:flex;overflow:auto;gap:7px}#tickets button{white-space:nowrap;flex:none}body{overflow-x:hidden}</style></head>
 <body><section id="gate"><h1>JX · 模拟研究室</h1><p><a href="https://jx-paper-beta.gabledanchor1024.chatgpt.site/signin-with-chatgpt?return_to=%2Fpreview46" target="_top">用 ChatGPT 已验证邮箱登录</a></p><p>网页首次激活填写邀请码。独立端请从网页登录后进入「我的」生成设备验证码。</p><input id="pin" placeholder="邀请码或设备验证码"><button class="primary wide gap" id="login">登录并激活</button><p id="error"></p></section><main hidden>
-<header><div class="row"><div class="mark">JX</div><div><h1>JX 自动交易机器人</h1><small>移动版 · v4.6.0</small></div></div><span class="tag" id="badge">本地模拟</span></header>
+<header><div class="row"><div class="mark">JX</div><div><h1>JX 自动交易机器人</h1><small>移动版 · v4.6.1</small></div></div><span class="tag" id="badge">本地模拟</span></header>
 <button id="bulletin"><span>V4.6 公告</span>大户仓位 · 潜力币 · 持仓线<em>查看反馈 ›</em></button>
 <dialog id="news"><div class="spread"><span class="tag">JX · 4.6.0</span><button id="dismiss">关闭</button></div>
 <select id="editions"></select><p id="release"></p><pre id="counts"></pre>
@@ -90,7 +90,7 @@ dialog textarea{width:100%;resize:vertical;font:inherit;font-size:16px;border-ra
 <section><h2>备份与更新</h2><p class="hint" id="storage">模拟数据保存在本机浏览器。更新或更换浏览器前请先导出备份。</p>
 <div class="row grow gap"><button id="backup">导出备份</button><button id="restore">导入备份</button></div><input type="file" id="file" hidden accept=".json,application/json">
 <button id="check" class="wide primary">检查更新</button>
-<p class="hint gap" id="version">当前版本 4.6.0</p>
+<p class="hint gap" id="version">当前版本 4.6.1</p>
 <a id="download" href="https://github.com/jinxiaoweb3/JX-/releases/latest" target="_blank" rel="noopener">打开 GitHub 发布页</a></section>
 <section><h2>行情来源</h2><p class="hint">默认使用币安公开行情。若网络不通，可切换到独立演练账户体验功能。两种模式的模拟记录分开保存。</p><button id="offline" class="wide gap">切换到离线演练</button>
 <p class="hint">不需要密钥，不连接私人账户。请勿在网页输入 API 密钥。市场有风险，工具不提供投资建议。</p></section>
@@ -547,8 +547,8 @@ $('check').onclick=async()=>{
  $('version').textContent='正在检查…';
  try{let r=await fetch('https://api.github.com/repos/'+repo+'/releases/latest',{cache:'no-store',credentials:'omit',signal:deadline(10000)}),a=await r.json(),tag=a.tag_name;
  if(!/^v\d+\.\d+\.\d+$/.test(tag)||!a.assets.some(t=>t.name==='JX-Mobile.html'))throw Error();
- let newer=tag.slice(1).localeCompare('4.6.0','en',{numeric:true})>0;
- $('version').textContent=newer?'有新版本 '+tag+'，请先导出备份，下载新版后导入。':'当前已是最新版本 4.6.0';
+ let newer=tag.slice(1).localeCompare('4.6.1','en',{numeric:true})>0;
+ $('version').textContent=newer?'有新版本 '+tag+'，请先导出备份，下载新版后导入。':'当前已是最新版本 4.6.1';
  if(newer){$('download').href='https://github.com/'+repo+'/releases/download/'+tag+'/JX-Mobile.html';$('download').textContent='下载 '+tag+''}
  }catch{$('version').textContent='检查失败，请在 GitHub 发布页核对版本。'}
 };

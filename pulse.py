@@ -1,6 +1,6 @@
 """JX 自动交易机器人 | Python 3.10+ | python pulse.py --help"""
 import argparse, datetime as dt, getpass, hashlib, hmac, json, logging, math, os
-import quota,ssl,quotes,marketintel
+import quota,ssl,quotes,marketintel,desktopnet
 TLS=ssl.create_default_context()
 import socket, time, urllib.parse, urllib.request, urllib.error, uuid
 from decimal import Decimal as D
@@ -75,6 +75,8 @@ class API:
             if signed:
                 opener=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPSHandler(context=TLS))
                 response=opener.open(req,timeout=6)
+            elif desktopnet.enabled and method=='GET' and path in ('exchangeInfo','time','ticker/24hr','ticker/bookTicker','klines','premiumIndex','ticker/price'):
+                response=desktopnet.reuse(req.full_url,TLS)
             else:
                 response=urllib.request.urlopen(req,timeout=6,context=TLS)
             with response as resp:
