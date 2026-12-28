@@ -2,7 +2,7 @@
 from pathlib import Path
 import os,sys,json,re,urllib.request,urllib.error,urllib.parse,subprocess,zipfile,tempfile,shutil,threading
 NAME='JX 自动交易机器人'
-VERSION='3.5.0'
+VERSION='3.5.1'
 REPO='jinxiaoweb3/JX-'
 API='https://api.github.com/repos/'+REPO
 TAG=re.compile(r'v([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})')
@@ -32,10 +32,42 @@ def idle(base):
             if s.get('pos') or s.get('additional'):return False
     return True
 
-def verify(path,tag):
+def cli_candidates():
+    # Only explicit local paths. Never look up a bare command in the current directory.
+    dirs=[os.environ.get('ProgramFiles','C:/Program Files')+'/GitHub CLI']
+    dirs.extend(os.environ.get('PATH','').split(os.pathsep))
+    seen=set()
+    for entry in dirs:
+        folder=Path(entry.strip('"'))
+        if not folder.is_absolute() or str(folder).startswith('\\\\'):continue
+        exe=folder/'gh.exe'
+        if exe in seen:continue
+        seen.add(exe)
+        if exe.is_file():yield exe
+
+def select_cli():
+    from tkinter import messagebox,filedialog
+    for exe in cli_candidates():
+        if messagebox.askyesno(NAME,'请核对 GitHub CLI 路径，只允许使用你安装的程序。\n\n'+str(exe)+'\n\n使用此文件检查登录并验证更新？选择“否”可继续查找。'):
+            return exe
+    selected=filedialog.askopenfilename(title='选择已安装的 GitHub CLI（gh.exe）',filetypes=[('GitHub CLI','gh.exe')])
+    if not selected:return None
+    exe=Path(selected)
+    if exe.name.lower()!='gh.exe' or not exe.is_absolute() or str(exe).startswith('\\\\') or not exe.is_file():
+        messagebox.showwarning(NAME,'请选择本机安装的 gh.exe。')
+        return None
+    return exe
+
+def check_login(cli):
+    if not cli or not cli.is_file():raise ValueError('找不到 GitHub CLI，请重新选择 gh.exe。')
+    result=subprocess.run([str(cli),'auth','status','--hostname','github.com','--active'],
+        stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,stdin=subprocess.DEVNULL,
+        timeout=30,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    if result.returncode:
+        raise ValueError('无法确认 GitHub 登录，请检查网络并在 CMD 中运行：\n"'+str(cli)+'" auth login --hostname github.com --web')
+
+def verify(path,tag,cli):
     version(tag)
-    cli=Path(os.environ.get('ProgramFiles','C:/Program Files'))/'GitHub CLI'/'gh.exe'
-    if not cli.is_file():raise ValueError('请先安装 GitHub CLI 并运行 gh auth login。未安装更新。')
     result=subprocess.run([str(cli),'attestation','verify',str(path),'--repo',REPO,
         '--signer-workflow',REPO+'/.github/workflows/jx-release.yml','--source-ref','refs/tags/'+tag,
         '--deny-self-hosted-runners'],capture_output=True,timeout=90,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
@@ -59,12 +91,14 @@ def home():
     if root.name==NAME and root.parent.name=='dist':return root.parent.parent
     return root
 
-def stage(base,tag,notify):
+def stage(base,tag,notify,cli=None):
     if not idle(base):raise ValueError('检测到未平仓记录，请先核查所有账户')
     version(tag)
     root=home()
     target=root/'JX-ready'
     if target.exists():raise ValueError('有更新等待安装，请使用 Start.bat 重新启动')
+    notify('检查登录')
+    check_login(cli)
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         path=Path(tmp)/'JX-Windows.zip'
         url='https://github.com/'+REPO+'/releases/download/'+tag+'/JX-Windows.zip'
@@ -77,7 +111,7 @@ def stage(base,tag,notify):
                 dst.write(chunk)
                 notify('下载中 %d%%'%(100*dst.tell()/size) if size else '下载中 %.1f MB'%(dst.tell()/1048576))
         notify('正在校验签名')
-        verify(path,tag)
+        verify(path,tag,cli)
         out=Path(tmp)/'new'
         unpack(path,out,tag)
         if not idle(base):raise ValueError('账户状态变化，已取消')
@@ -127,10 +161,12 @@ def install_ui(app,button):
         if app.worker or app.querying or app.closing:return
         if not messagebox.askyesno('发现新版本 '+tag,notes+'\n\n请确认所有账户空仓且无挂单。下载并验证新版？'):return
         if app.worker or app.querying or app.closing:return
+        cli=select_cli()
+        if not cli or app.worker or app.querying or app.closing:return
         app.installing=busy[0]=True
         app.startbtn.config(state='disabled')
         button.config(text='准备下载',state='disabled')
-        threading.Thread(target=work,args=(lambda:stage(app.pausefile.parent,tag,lambda msg:results.put(('progress',msg))),),daemon=True).start()
+        threading.Thread(target=work,args=(lambda:stage(app.pausefile.parent,tag,lambda msg:results.put(('progress',msg)),cli),),daemon=True).start()
         poll(False,True)
     button.cmd=check
     app.root.after(2500,lambda:check(True))

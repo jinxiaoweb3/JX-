@@ -34,7 +34,38 @@ class Updates(unittest.TestCase):
         raw=io.BytesIO(b'invalid')
         raw.url='https://github.com/test'
         raw.headers={}
-        with patch.object(u,'home',return_value=self.base),patch('urllib.request.urlopen',return_value=raw),patch.object(u,'verify',side_effect=ValueError),patch.object(u,'unpack') as unpack:
+        with patch.object(u,'check_login'),patch.object(u,'home',return_value=self.base),patch('urllib.request.urlopen',return_value=raw),patch.object(u,'verify',side_effect=ValueError),patch.object(u,'unpack') as unpack:
             with self.assertRaises(ValueError):u.stage(self.base,'v3.5.0',lambda v:None)
             unpack.assert_not_called()
             self.assertFalse((self.base/'JX-ready').exists())
+
+    def test_custom_cli(self):
+        cli=self.base/'My Github'/'gh.exe'
+        cli.parent.mkdir()
+        cli.touch()
+        entries=['.','relative',str(cli.parent),str(cli.parent)]
+        with patch.dict(u.os.environ,ProgramFiles=str(self.base),PATH=u.os.pathsep.join(entries)):
+            self.assertEqual(list(u.cli_candidates()),[cli])
+            with patch('tkinter.messagebox.askyesno',return_value=True):
+                self.assertEqual(u.select_cli(),cli)
+            with patch('tkinter.messagebox.askyesno',return_value=False),patch('tkinter.filedialog.askopenfilename',return_value=''):
+                self.assertIsNone(u.select_cli())
+    def test_cli_login_failure(self):
+        cli=self.base/'gh.exe'
+        cli.touch()
+        with patch.object(u,'home',return_value=self.base),patch('subprocess.run') as run,patch('urllib.request.urlopen') as download:
+            run.return_value.returncode=1
+            with self.assertRaisesRegex(ValueError,'auth login'):u.stage(self.base,'v3.5.2',lambda _:None,cli)
+            download.assert_not_called()
+    def test_same_cli(self):
+        cli=self.base/'gh.exe'
+        cli.touch()
+        with patch('subprocess.run') as run:
+            run.return_value.returncode=0
+            u.check_login(cli)
+            u.verify('archive','v3.5.2',cli)
+            auth,verify=[c.args[0] for c in run.call_args_list]
+            self.assertEqual(auth[:3],[str(cli),'auth','status'])
+            self.assertEqual(verify[:3],[str(cli),'attestation','verify'])
+            self.assertIn('refs/tags/v3.5.2',verify)
+            self.assertIn('--deny-self-hosted-runners',verify)
