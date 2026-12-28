@@ -33,10 +33,17 @@ DISCLAIMER="""本软件用于研究、模拟和用户自行授权的交易执行
 使用者应遵守适用法律及交易所规则，仅使用本人或合法授权的账户，自行决定策略、权限与风险限额，核对实盘成交及保护单。请勿开放提现权限。群通知可能延迟或丢失，群成员可见推送内容。第三方服务依其各自条款运行。
 
 在适用法律允许的范围内，开发者不对交易决定、市场波动或第三方故障产生的损失作出赔偿承诺。本声明不排除依法不得免除的责任。不同意请勿开启实盘。"""
-GUIDE=r"""3.11 使用指南
+GUIDE=r"""3.12 使用指南
+
+- Windows「每仓保证金 U」留空时沿用自动定仓。每户可用风险取单笔预算、当日剩余亏损额度及可用风险余额中的最小值，多户取最小可用值。名义金额取 15 U 和可用风险 ÷（止损距离比例 + 0.003）中的较小值。初始保证金约为名义金额 ÷ 杠杆。
+- 填写正数后各户按该目标保证金 × 各自有效杠杆计算名义金额，不再使用自动模式的 15 U 名义上限。例：2 U × 50 = 100 U。按交易所步长向下取整，实际数额随价格、滑点变化。风险估算包含止损距离和名义金额的 0.3% 缓冲。超预算、低于最小下单金额或保证金不足时跳过。全仓可能使用其他余额。这个设置仅影响新仓。
+- 「检查数据源」自动列出主网在交易的 U 本位及币本位合约。按合约名片段搜索或筛选缺档位。仅 USDT 永续自动开仓，其他合约仅分析。运行期间自动核对档位。手机行情页显示有报价的 USDT 永续档位覆盖。
+- Windows「消息推送」可添加 1 至 10 个企业微信、钉钉机器人。依次输入地址及可选的钉钉加签密钥，点「添加到列表」，选中后可单独测试。「保存并启用全部」会把所有通知发往列表中的群。请先核对收件人。可勾选包含模拟。「保存并停用」保留列表。删除所有地址后点「保存并停用」清除本地文件。
+- 地址、加签密钥及启用状态用 Windows 当前用户 DPAPI 加密保存到数据目录 webhooks.dpapi。同一用户重启后自动恢复，切换电脑或用户可能无法读取。旧版只在内存保存，首次升级后需重新添加。币安与快讯 API 密钥不随之保存。
+
 
 - 电脑本地模拟移除统一的模拟上限。拖到 125× 时取滑块与币安对应合约、拟开仓名义价值档位的较小值。最右「逐币最高」取该档位上限。旧持仓不追溯修改。逐仓强平缓冲不足仍跳过。
-- 停止机器人后进入「数据源 · 档位 / 快讯」，点「检查数据源」查看 ATUSDT 首档。模拟默认读取币安网页公开档位，该网页接口可能变动或无法访问。可选填单独的币安主网只读 HMAC Key 和 Secret，改用账户签名档位查询。选中只读来源后不会自动改用其他来源。每 5 分钟刷新，过期 15 分钟或缺失就跳过该合约。模拟不计算实际强平。
+- 停止机器人后进入「数据源 · 档位 / 快讯」，点「检查数据源」查看全合约档位覆盖。模拟默认读取币安网页公开档位，该网页接口可能变动或无法访问。可选填单独的币安主网只读 HMAC Key 和 Secret，改用账户签名档位查询。选中只读来源后不会自动改用其他来源。每 5 分钟刷新，过期 15 分钟或缺失就跳过该合约。模拟不计算实际强平。
 - 电脑策略新增增仓突破、均价收复、窄幅放量和快讯共振。均价收复以 20 根 1m 典型价格按成交量加权，要求 5m 和 15m 同向。窄幅放量要求前 8 根 1m 区间不超过 1.2%，突破并放量。增仓突破要求 5m OI 增幅至少 0.3%，快讯共振要求至少 0.2% 且近期标题方向一致。新方案均先按榜单选币，预设参数未做收益验证。
 - 电脑策略可自定义 5m OI 最小增幅，0 表示关闭。只为技术候选查询币安主网连续两个 5m 未平仓量采样，测试网也参考主网，最多每分钟 32 次。增仓本身不代表方向。启用反转离场时，增仓突破、窄幅放量与快讯共振按 5m 趋势反转判断，均价收复按 5m 与 15m 判断。
 - 电脑快讯需提供 AiCoin 开放平台凭据或律动 API Key。点击「本次应用」并在策略内选「拦截逆向」或「同向确认」。使用最近 10 分钟带对应币种代码的标题，按上线、回购、被盗、下架等关键词分类，可能误判或漏判。前者允许中性，后者只允许同向。冲突或启用的数据源异常时不新开仓。快讯不能单独下单。每分钟拉取，可能消耗服务商配额。
@@ -77,7 +84,7 @@ https://github.com/jinxiaoweb3/JX-/releases/latest
 06   持仓、推送与网络排查
 标记价是默认的预估盈亏基准，最新价模式按最近成交估算，切换不更改下单或止损。推送过期会使用快照，数据不足显示横线。账户序号按启动时的顺序排列。
 网络异常时先暂停新开仓。实盘请在币安检查仓位、成交、普通挂单和条件单，不要因超时重复提交。模拟模式仅检查本地状态。查看数据目录 desktop.log 中的阶段及 DNS、TLS、连接或超时提示，切勿分享密钥。
-消息推送中勾选包含本地模拟，测试后还需启用。重启后需再次配置。测试与离线自检不会创建真实仓位。
+消息推送中勾选包含本地模拟，测试后请保存并启用。重启后自动恢复。测试与离线自检不会创建真实仓位。
 多 IP 白名单在添加 API 内，仅整理自己控制的公网出口，不能随机创建 IP 或把其他平台出口变成本机出口。
 
 07   主题与图标
@@ -254,34 +261,134 @@ def addresses(ui,parent,ip):
 
 def hooks(ui):
     w=dialog(ui,'群机器人推送')
-    label(w,'企业微信群或钉钉群中添加机器人，复制 Webhook。钉钉使用关键词时请包含 JX，启用加签时填写下方密钥。普通个人微信不可直接使用。')
-    state=label(w,ui.channel.status,GREEN)
-    paper=tk.BooleanVar(value=ui.channel.paper)
-    tk.Checkbutton(w,text='包含本地模拟的开仓、平仓和止盈止损',variable=paper,fg=TEXT,bg=BG,selectcolor=CARD,activebackground=BG,activeforeground=TEXT,font=(FONT,10)).pack(anchor='w',pady=5)
-    label(w,'测试消息只检查连通性。请点击启用本次推送，重启软件后需要重新启用。')
-    hook=secret(w,'Webhook 地址（仅支持官方 HTTPS 地址）')
+    c=ui.channel
+    items=list(c.entries)
+    label(w,'企业微信和钉钉可混合添加。地址与加签密钥使用当前 Windows 用户加密保存。推送会向所有启用的群展示交易详情。')
+    state=label(w,c.status,GREEN)
+    table=ttk.Treeview(w,columns=('id','type','end','sign'),show='headings',height=5,selectmode='browse')
+    for k,t,width in zip(table['columns'],('序号','平台','地址尾号','加签'),(60,125,145,88)):
+        table.heading(k,text=t)
+        table.column(k,width=width,anchor='center')
+    frame=row(w)
+    scroll=ttk.Scrollbar(frame,command=table.yview)
+    table.config(yscrollcommand=scroll.set)
+    scroll.pack(side='right',fill='y')
+    table.pack(in_=frame,fill='both',expand=True)
+    def render():
+        table.delete(*table.get_children())
+        for i,(url,key) in enumerate(items):
+            table.insert('','end',iid=str(i),values=(i+1,'企业微信' if 'weixin.qq.com' in url else '钉钉','•••• '+url[-4:],'是' if key else '—'))
+        if items:table.selection_set(str(len(items)-1));table.see(str(len(items)-1))
+    render()
+    paper=tk.BooleanVar(value=c.paper)
+    tk.Checkbutton(w,text='包含本地模拟的开仓、平仓和止盈止损',variable=paper,fg=TEXT,bg=BG,selectcolor=CARD,activebackground=BG,activeforeground=TEXT,font=(FONT,10)).pack(anchor='w')
+    hook=secret(w,'Webhook 地址 · 仅支持官方 HTTPS 地址')
     sec=secret(w,'钉钉加签密钥（可选）')
-    label(w,'启用后该群可见模式、账户序号、合约、方向、数量、价格及运行告警。不会发送币安密钥。退出后需重新配置。')
-    def config():
-        c=(hook.get().strip(),sec.get().strip())
-        if not any(c) and ui.channel.config:return ui.channel.config
-        try:alerts.target(*c)
-        except ValueError as e:messagebox.showerror('配置无效',str(e),parent=w);return
-        return c
+    def add():
+        v=(hook.get().strip(),sec.get().strip())
+        try:alerts.validate(items+[v])
+        except ValueError as exc:state.config(text=str(exc));return False
+        items.append(v)
+        hook.delete(0,'end');sec.delete(0,'end')
+        render()
+        state.config(text=f'列表 {len(items)}/10 · 请保存更改')
+        return True
+    def selected():
+        if not table.selection():state.config(text='请先选择一条记录');return None
+        return int(table.selection()[0])
+    def remove():
+        i=selected()
+        if i is None:return
+        items.pop(i)
+        render()
+        state.config(text=f'列表 {len(items)}/10 · 请保存更改')
     def test():
-        c=config()
-        if c:background(w,button,lambda:alerts.post(c,'【模拟示例】开仓 → 止盈平仓 · 仅测试消息，未触发交易') or True,lambda ok:state.config(text='测试成功' if ok else '测试失败，请核对网络、关键词和加签'))
-    def enable():
-        c=config()
-        if c:
-            ui.channel.paper=paper.get()
-            ui.channel.set(c)
-            w.destroy()
-    def off():
-        ui.channel.set(None);w.destroy()
+        i=selected()
+        if i is None:return
+        pair=items[i]
+        background(w,button,lambda:alerts.post(pair,'【模拟示例】开仓 → 止盈平仓 · 仅测试消息，未触发交易') or True,lambda ok:state.config(text='尾号 '+pair[0][-4:]+(' 测试成功' if ok else ' 测试失败，请检查网络、关键词与加签')))
+    def save(enabled):
+        if (hook.get().strip() or sec.get().strip()) and not add():return
+        if enabled and not items:state.config(text='请添加至少一个机器人');return
+        try:c.save(ui.hook_path,items,enabled,paper.get())
+        except Exception:
+            state.config(text='无法加密或写入配置。原设置未变，请检查 Windows 权限和 pywin32。')
+            return
+        w.destroy()
     f=row(w)
-    button=btn(f,'发送测试消息',test)
-    btn(f,'启用本次推送',enable);btn(f,'关闭推送',off)
+    btn(f,'添加到列表',add)
+    btn(f,'删除选中',remove)
+    button=btn(f,'测试选中',test)
+    label(w,'保存后重启自动恢复。删除全部请点「保存并停用」。停用会保留列表中的地址。')
+    f=row(w)
+    btn(f,'保存并启用全部',lambda:save(True))
+    btn(f,'保存并停用',lambda:save(False))
+    btn(f,'取消',w.destroy)
+    return w
+
+def coverage(book):
+    """Compare both live instrument directories with margin tiers, allowing partial outages."""
+    import pulse
+    api=pulse.API('paper')
+    rows=[]
+    failed=[]
+    for market in ('UM','CM'):
+        try:
+            symbols=pulse.universe(api.call('exchangeInfo',coin=market=='CM'))
+            if not symbols:raise ValueError()
+        except Exception:
+            failed.append(market)
+            continue
+        for symbol,m in sorted(symbols.items()):
+            try:trade=pulse.eligible(market,m)
+            except KeyError:trade=False
+            tiers=book.get(symbol) if trade else None
+            ok=bool(tiers and tiers[0][0]==0)
+            rows.append((symbol,market,m.get('contractType','—'),str(tiers[0][2])+'×' if ok else '—',
+                         '仅分析' if not trade else '已匹配' if ok else '缺档位'))
+    ready=sum(r[-1]=='已匹配' for r in rows)
+    missing=sum(r[-1]=='缺档位' for r in rows)
+    summary=f'在交易 {len(rows)} · USDT 永续匹配 {ready}/{ready+missing} · 缺档位 {missing} · 仅分析 {len(rows)-ready-missing}'
+    if failed:summary+=' · '+','.join(failed)+' 目录不完整'
+    return rows,summary
+
+def coverage_window(ui,parent,rows,summary):
+    w=dialog(ui,'全合约检查 · 币安主网')
+    w.transient(parent)
+    label(w,summary,GREEN)
+    label(w,'UM 为 U 本位，CM 为币本位。首档是参考上限，开单前会按实际名义价值重新匹配。')
+    f=row(w)
+    query=tk.StringVar()
+    ttk.Entry(f,width=22,textvariable=query).pack(side='left')
+    pick=ttk.Combobox(f,values=('全部','已匹配','缺档位','仅分析'),width=10,state='readonly')
+    pick.current(0);pick.pack(side='left',padx=8)
+    count=tk.Label(f,fg=GREEN,bg=BG,font=(FONT,10))
+    count.pack(side='left')
+    f=row(w)
+    t=ttk.Treeview(f,columns=('合约','市场','类型','首档','状态'),show='headings',height=13)
+    for k,width in zip(t['columns'],(150,55,175,75,90)):
+        t.heading(k,text=k)
+        t.column(k,width=width,anchor='center')
+    scroll=ttk.Scrollbar(f,command=t.yview)
+    t.config(yscrollcommand=scroll.set)
+    scroll.pack(side='right',fill='y')
+    t.pack(fill='both',expand=True)
+    t.tag_configure('缺档位',foreground=paint('#ff8886'))
+    def render(*_):
+        t.delete(*t.get_children())
+        term=query.get().strip().upper().replace('/','')
+        for r in rows:
+            if term in r[0].upper() and (pick.current()==0 or r[-1]==pick.get()):
+                t.insert('','end',values=r,tags=(r[-1],))
+        count.config(text=f'显示 {len(t.get_children())} 个')
+    query.trace_add('write',render)
+    pick.bind('<<ComboboxSelected>>',render)
+    render()
+    def close():
+        w.destroy()
+        if parent.winfo_exists():parent.grab_set()
+    w.protocol('WM_DELETE_WINDOW',close)
+    btn(row(w),'返回',close)
     return w
 
 def sources(ui):
@@ -302,7 +409,7 @@ def sources(ui):
             entries.append(e)
         fields[name]=entries
     label(w,'快讯授权与币安密钥不同。启用后每分钟请求各来源一次，可能消耗配额。请在策略内选择过滤方式。')
-    info=label(w,'检查数据源可核对 ATUSDT 首档。手机导出仅含合约档位，不含凭据。',GREEN)
+    info=label(w,'检查数据源可自动匹配所有在交易合约，支持按币种或缺档位筛选。手机导出仅含合约档位，不含凭据。',GREEN)
     def values():
         result={}
         for name,entries in fields.items():
@@ -327,22 +434,29 @@ def sources(ui):
         def worker():
             report=[]
             data=None
+            book={}
+            rows=[]
             try:
                 book=marketintel.download(keys.get('币安'))
-                report.append('档位 %d 个 · ATUSDT '%len(book)+(str(book['ATUSDT'][0][2])+'×' if 'ATUSDT' in book else '未知'))
+                if export:report.append('可导出 %d 个档位'%len(book))
                 data=dict(format='JX-tiers-1',time=int(time.time()*1000),tiers={s:[[str(lo),str(hi),lev,mm] for lo,hi,lev,mm in levels] for s,levels in book.items()})
             except Exception:report.append('档位不可用，请检查网络或只读授权')
             if not export:
+                try:
+                    rows,summary=coverage(book)
+                    report.append(summary)
+                except Exception:report.append('合约目录无法读取')
                 for name in ('AiCoin','律动'):
                     if name in keys:
                         try:report.append(name+' '+str(len(marketintel.headlines(name,keys[name])))+' 条')
                         except Exception:report.append(name+' 快讯不可用')
-            q.put((' · '.join(report),data))
+            q.put((' · '.join(report),data,rows))
         def poll():
             if q.empty():w.after(100,poll);return
-            summary,data=q.get()
+            summary,data,rows=q.get()
             info.config(text=summary)
             for b in buttons:b.config(state='normal')
+            if rows:coverage_window(ui,w,rows,summary)
             if export and data:
                 path=filedialog.asksaveasfilename(parent=w,initialfile='JX-tiers.json',defaultextension='.json')
                 if path:

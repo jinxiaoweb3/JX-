@@ -28,7 +28,7 @@ a{color:var(--mint)}[hidden]{display:none!important}.warn{color:#ffcb86}#pair{fo
 @media(max-width:360px){section{padding:12px}h1{font-size:16px}button{padding:9px}main{padding-inline:9px}.tabs button{padding:5px}.market{font-size:12px}}
 </style></head>
 <body><main>
-<header><div class="row"><div class="mark">JX</div><div><h1>JX 自动交易机器人</h1><small>移动版 · v3.11.0</small></div></div><span class="tag" id="badge">本地模拟</span></header>
+<header><div class="row"><div class="mark">JX</div><div><h1>JX 自动交易机器人</h1><small>移动版 · v3.12.0</small></div></div><span class="tag" id="badge">本地模拟</span></header>
 <div id="note" role="status"></div>
 <div data-view="交易">
 <section class="money">
@@ -50,7 +50,7 @@ a{color:var(--mint)}[hidden]{display:none!important}.warn{color:#ffcb86}#pair{fo
 <div data-view="行情" hidden>
 <section><div class="spread"><h2>USDT 永续</h2><button id="refresh">刷新行情</button></div><input id="filter" placeholder="搜索合约，如 BTC" class="gap">
 <div id="order" class="tabs"><button class="on">涨幅榜</button><button>跌幅榜</button><button>成交额</button></div>
-<div class="market hint"><span>合约</span><span>最新价</span><span>24h 涨跌</span></div>
+<p class="hint" id="marketTiers"></p><div class="market hint"><span>合约 / 首档</span><span>最新价</span><span>24h 涨跌</span></div>
 <div id="markets"></div><button id="more" class="wide gap">显示更多</button></section></div>
 <div data-view="策略" hidden>
 <section><h2>自动模拟</h2><p class="hint">每分钟检查涨幅榜和跌幅榜各前 5 名。只读已收盘的 1m、5m、15m K 线，最多持有一个模拟仓位。切到后台后停止自动开仓。</p>
@@ -67,7 +67,7 @@ a{color:var(--mint)}[hidden]{display:none!important}.warn{color:#ffcb86}#pair{fo
 <section><h2>备份与更新</h2><p class="hint" id="storage">模拟数据保存在本机浏览器。更新或更换浏览器前请先导出备份。</p>
 <div class="row grow gap"><button id="backup">导出备份</button><button id="restore">导入备份</button></div><input type="file" id="file" hidden accept=".json,application/json">
 <button id="check" class="wide primary">检查更新</button>
-<p class="hint gap" id="version">当前版本 3.11.0</p>
+<p class="hint gap" id="version">当前版本 3.12.0</p>
 <a id="download" href="https://github.com/jinxiaoweb3/JX-/releases/latest" target="_blank" rel="noopener">打开 GitHub 发布页 ↗</a></section>
 <section><h2>行情来源</h2><p class="hint">默认使用币安公开行情。若网络不通，可切换到独立演练账户体验功能。两种模式的模拟记录分开保存。</p><button id="offline" class="wide gap">切换到离线演练</button>
 <p class="hint">不需要密钥，不连接私人账户。请勿在网页输入 API 密钥。市场有风险，工具不提供投资建议。</p></section>
@@ -171,7 +171,7 @@ async function updateTiers(){
  let r=await fetch('https://www.binance.com/bapi/futures/v1/friendly/future/common/brackets',{credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(9000)});
  if(!r.ok)throw Error();
  tierData={time:Date.now(),tiers:parseTiers(await r.json())}
- }catch{}finally{tierBusy=false}
+ }catch{}finally{tierBusy=false;showMarket()}
 }
 $('importTiers').onclick=()=>$('tierFile').click();
 $('tierFile').onchange=async e=>{
@@ -181,7 +181,7 @@ $('tierFile').onchange=async e=>{
  let x=JSON.parse(await f.text());
  if(x.format!=='JX-tiers-1'||!Number.isFinite(x.time)||Math.abs(Date.now()-x.time)>=900000||x.time>Date.now()+3000||!x.tiers||!Object.keys(x.tiers).length)throw Error();
  for(let k of Object.keys(x.tiers))if(!nameOK(k)||!resolveTier(x.tiers[k],125,1))delete x.tiers[k];if(!Object.keys(x.tiers).length)throw Error();
- stop();imported=x;toast('已导入快照，15 分钟有效。自动模拟需重新启动')
+ stop();imported=x;showMarket();toast('已导入快照，15 分钟有效。自动模拟需重新启动')
  }catch{toast('请导入刚从 JX 电脑端导出的有效档位文件')}
 };
 function enter(s,d,why){
@@ -271,9 +271,12 @@ function change(){
 }
 function sorted(which){return market.slice().sort((a,b)=>which===2?b.vol-a.vol:which===1?a.pct-b.pct:b.pct-a.pct)}
 function showMarket(){
+ let book=activeTiers()?.tiers||{};
+ let count=market.filter(x=>book[x.s]?.[0]?.[2]).length;
+ $('marketTiers').textContent=offline?'演练档位 10×':marketAt?'有行情的 USDT 永续 · 档位覆盖 '+count+'/'+market.length:'等待行情';
  let list=sorted(category).filter(x=>x.s.includes($('filter').value.toUpperCase().trim())&&(category===2||(category===0?x.pct>0:x.pct<0)));
  $('markets').replaceChildren();if(!list.length)$('markets').textContent='暂无符合条件的合约';
- for(let item of list.slice(0,limit)){let b=document.createElement('button');b.className='market';for(let t of [item.s,px(item.v),fmt(item.pct,2)+'%']){let v=document.createElement('span');v.textContent=t;b.append(v)}color(b.lastChild,item.pct);b.onclick=()=>selectPair(item.s);$('markets').append(b)}
+ for(let item of list.slice(0,limit)){let b=document.createElement('button');b.className='market';for(let t of [item.s,px(item.v),fmt(item.pct,2)+'%']){let v=document.createElement('span');v.textContent=t;if(t===item.s){let cap=document.createElement('small');cap.style.display='block';cap.textContent=offline?'演练 10×':book[t]?.[0]?.[2]?book[t][0][2]+'×':'缺档位';v.append(cap)}b.append(v)}color(b.lastChild,item.pct);b.onclick=()=>selectPair(item.s);$('markets').append(b)}
  $('more').hidden=limit>=list.length
 }
 $('filter').oninput=()=>{limit=30;showMarket()};$('more').onclick=()=>{limit+=30;showMarket()};
@@ -291,7 +294,7 @@ async function refresh(){
  if(!list.length)throw Error();market=list;marketAt=Date.now();
  narrow();
  $('pair').value=pair;$('note').textContent=offline?'离线演练 · 合成价格，独立记录':'';change();showMarket()
- }catch{if(id===gen){marketAt=0;$('note').textContent='行情连接失败，自动扫描等待恢复。可在「我的」选择离线演练。'}}
+ }catch{if(id===gen){marketAt=0;showMarket();$('note').textContent='行情连接失败，自动扫描等待恢复。可在「我的」选择离线演练。'}}
 }
 $('refresh').onclick=async()=>{$('refresh').disabled=true;await refresh();setTimeout(()=>$('refresh').disabled=false,10000)};
 let polling=false;
@@ -383,8 +386,8 @@ $('check').onclick=async()=>{
  $('version').textContent='正在检查…';
  try{let r=await fetch('https://api.github.com/repos/'+repo+'/releases/latest',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(10000)}),a=await r.json(),tag=a.tag_name;
  if(!/^v\d+\.\d+\.\d+$/.test(tag)||!a.assets.some(t=>t.name==='JX-Mobile.html'))throw Error();
- let newer=tag.slice(1).localeCompare('3.11.0','en',{numeric:true})>0;
- $('version').textContent=newer?'有新版本 '+tag+'，请先导出备份，下载新版后导入。':'当前已是最新版本 3.11.0';
+ let newer=tag.slice(1).localeCompare('3.12.0','en',{numeric:true})>0;
+ $('version').textContent=newer?'有新版本 '+tag+'，请先导出备份，下载新版后导入。':'当前已是最新版本 3.12.0';
  if(newer){$('download').href='https://github.com/'+repo+'/releases/download/'+tag+'/JX-Mobile.html';$('download').textContent='下载 '+tag+' ↗'}
  }catch{$('version').textContent='检查失败，请在 GitHub 发布页核对版本。'}
 };
@@ -423,6 +426,7 @@ async function manage(){
 }
 setInterval(()=>{poll();scan();manage()},1000);
 setInterval(updateTiers,300000);
+setInterval(()=>{if(!document.hidden&&!$('marketTiers').closest('[data-view]').hidden)showMarket()},15000);
 setInterval(()=>{if(!document.hidden)refresh()},60000);
 setInterval(()=>{if(!document.hidden)loadChart()},15000);
 init()

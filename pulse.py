@@ -446,6 +446,10 @@ class Scanner:
             for g,future in markets.items():
                 jobs.extend((g,s,m,end) for s,m in universe(future.result()).items())
             self.refresh_board(jobs,quotes)
+        if self.api.mode=='paper' and getattr(getattr(self,'session',None),'tiers',None):
+            symbols={s for g,s,m,t in jobs if eligible(g,m)}
+            missing=sorted(s for s in symbols if not self.session.tiers.get(s,D(0)))
+            logging.info('全市场 %d · USDT 永续档位 %d/%d · 缺失或过期 %d %s',len(jobs),len(symbols)-len(missing),len(symbols),len(missing),' '.join(missing[:6]))
         if self.early:
             def priority(job):
                 g,s,m,t=job
@@ -557,6 +561,18 @@ def choose(api,budget,result,cfg=None):
         price=ask if row['side']==1 else bid
         if abs(price/row['close']-1)>.002: reasons['偏离收盘价']+=1; continue
         if api.mode=='paper': price*=1+row['side']*.0005
+        if cfg and cfg.fixed:
+            proto=dict(symbol=s,entry=price,d=row['side'],sizing=(meta,row['gap'],budget))
+            if api.mode=='paper':
+                try:
+                    preview=dict(proto)
+                    lv,mm=size_fixed(preview,cfg,api.session.tiers.levels(s))
+                    if cfg.margin=='ISOLATED' and not isolated_ok(preview,lv,mm):
+                        raise Halt('逐仓强平缓冲不足')
+                except Halt as e:
+                    reasons[str(e)]+=1
+                    continue
+            return proto
         p=plan(meta,price,row['side'],row['gap'],budget)
         if p:
             if cfg:
@@ -764,7 +780,9 @@ class Settings:
     rule:strat.Rule=strat.Rule()
     early:bool=False
     exit_minutes:int=0
+    fixed:float=0
     def __post_init__(self):
+        if not math.isfinite(self.fixed) or self.fixed<0:raise ValueError("每仓保证金须为正数，留空自动")
         if self.exit_minutes not in (0,15,30,60,120):raise ValueError('离场时间无效')
         if type(self.slots)!=int or not 1<=self.slots<=10:raise ValueError('持仓上限应为 1 至 10')
         if not (0<self.budget<=self.day_limit and math.isfinite(self.day_limit)):raise ValueError('需满足 0 < 单笔风险 ≤ 每日亏损预算')
@@ -790,17 +808,47 @@ def set_target(p):
 def isolated_ok(p,lev,mm):
     return abs(float(p['sl'])/p['entry']-1)+mm+.003<1/lev
 
+def size_fixed(p,cfg,levels):
+    meta,gap,budget=p.pop('sizing')
+    f={x['filterType']:x for x in meta['filters']}
+    lots=[f['LOT_SIZE'],f['MARKET_LOT_SIZE']]
+    step=max(D(x['stepSize']) for x in lots)
+    tick=D(f['PRICE_FILTER']['tickSize'])
+    price=D(str(p['entry']))
+    target=D(str(cfg.fixed))
+    if not levels or step<=0 or tick<=0 or price<=0:raise Halt('保证金计算缺少有效档位或步长')
+    # Select the highest valid leverage for this account and rounded order.
+    for lev in range(min(cfg.lev or levels[0][2],levels[0][2]),0,-1):
+        qty=floor_step(target*lev/price,step)
+        amount=price*qty
+        found=[b for b in levels if b[0]<=amount<b[1] and lev<=b[2]]
+        if len(found)==1:break
+    else:raise Halt('保证金与杠杆档位不匹配')
+    if qty<=0 or any(not D(x['minQty'])<=qty<=D(x['maxQty']) for x in lots):
+        raise Halt('每仓保证金对应数量超出交易所范围')
+    if amount<D(f['MIN_NOTIONAL']['notional'])*D('1.02'):raise Halt('每仓保证金对应名义金额低于开仓门槛')
+    d=p['d']
+    distance=D(str(gap))
+    sl=floor_step(price*(1-d*distance),tick)
+    tp=floor_step(price*(1+d*2*distance),tick)
+    if sl<=0 or d*(price-sl)<=0:raise Halt('止损精度不足')
+    need=qty*(abs(price-sl)+D('.003')*price)
+    if need>D(str(budget)):
+        raise Halt(f'固定保证金预计风险 {need:.5f} U 超过可用预算 {budget:.5f} U')
+    pf=f['PRICE_FILTER']
+    p.update(q=format(qty,'f'),sl=format(sl,'f'),tp=format(tp,'f'),phase='pending',
+             type=cfg.kind,target=cfg.target,tick=pf['tickSize'],minPrice=pf['minPrice'],maxPrice=pf['maxPrice'])
+    set_target(p)
+    if not D(p['minPrice'])<=sl<=D(p['maxPrice']) or not D(p['minPrice'])<=D(p['tp'])<=D(p['maxPrice']) or d*(D(p['tp'])-price)<=0:
+        raise Halt('止盈止损超出交易所价格范围')
+    return lev,found[0][3]
+
 def configure(api,p,cfg):
     held=holdings(api.st)
     if len(held)>=cfg.slots or any(t['symbol']==p['symbol'] for t in held):raise Halt('已达持仓上限或重复合约')
     free=api.st['balance']-sum(float(t['q'])*t['entry']*(1/t['lev']+.003) for t in held)
-    amount=D(p['q'])*D(str(p['entry']))
     if api.mode=='paper':
-        tier=api.session.tiers.get(p['symbol'],amount)
-        if not tier:raise Halt('缺少有效逐币档位，跳过模拟开仓')
-        maximum,mm=tier
-        lev=min(cfg.lev or maximum,maximum)
-        logging.info('模拟 %s · 档位 %d× · 滑块 %s · 采用 %d×',p['symbol'],maximum,cfg.lev or '最高',lev)
+        levels=api.session.tiers.levels(p['symbol'])
     else:
         api.sync()
         api.clean()
@@ -808,17 +856,24 @@ def configure(api,p,cfg):
         if abs(api.st['balance']-balance)>.01:raise Halt('账户余额发生变化')
         rows=api.auth('leverageBracket',symbol=p['symbol'])
         if isinstance(rows,dict):rows=[rows]
-        matches=[b for x in rows if x['symbol']==p['symbol'] for b in x['brackets']
-                 if D(str(b['notionalFloor']))<=amount<D(str(b['notionalCap']))]
+        levels=sorted((D(str(b['notionalFloor'])),D(str(b['notionalCap'])),int(b['initialLeverage']),float(b['maintMarginRatio']))
+                     for x in rows if x['symbol']==p['symbol'] for b in x['brackets'])
+    if not levels:raise Halt('缺少有效逐币档位')
+    for i,(lo,hi,limit,mm) in enumerate(levels):
+        if not math.isfinite(lo) or not math.isfinite(hi) or not 0<=lo<hi or not 1<=limit<=1000 or not 0<=mm<1 or (i and lo<levels[i-1][1]):
+            raise Halt('杠杆档位异常')
+    if cfg.fixed:
+        lev,mm=size_fixed(p,cfg,levels)
+    else:
+        amount=D(p['q'])*D(str(p['entry']))
+        matches=[b for b in levels if b[0]<=amount<b[1]]
         if len(matches)!=1:raise Halt('无法确定唯一杠杆档位')
-        b=matches[0]
-        maximum=int(b['initialLeverage'])
+        maximum,mm=matches[0][2:]
         lev=min(cfg.lev or maximum,maximum)
-        mm=float(b['maintMarginRatio'])
-        if maximum<1 or not 0<=mm<1:raise Halt('杠杆档位异常')
-        logging.info('%s · 账户 %02d · 档位上限 %d× · 采用 %d×',p['symbol'],getattr(api,'num',0),maximum,lev)
+    amount=float(p['q'])*p['entry']
+    logging.info('%s · 账户 %02d · %d× · 名义 %.5f U · 预计初始保证金 %.5f U',p['symbol'],getattr(api,'num',0),lev,amount,amount/lev)
     p.update(margin=cfg.margin,lev=lev)
-    if free<float(p['q'])*p['entry']*(1/lev+.003):raise Halt('可用保证金不足')
+    if not math.isfinite(free) or free<float(p['q'])*p['entry']*(1/lev+.003):raise Halt('可用保证金不足')
     if cfg.margin=='ISOLATED' and not isolated_ok(p,lev,mm):
         raise Halt('逐仓止损距离超出估算强平缓冲，跳过')
     if api.mode!='paper':setup(api,p)

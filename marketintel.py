@@ -16,7 +16,7 @@ class Fixed(http.HTTPRedirectHandler):
     def redirect_request(self,*args):return None
 
 def read(url,headers=None,limit=1500000):
-    req=http.Request(url,headers={'User-Agent':'JX/3.11',**(headers or {})})
+    req=http.Request(url,headers={'User-Agent':'JX/3.12',**(headers or {})})
     with http.build_opener(Fixed()).open(req,timeout=4) as r:
         raw=r.read(limit+1)
     if len(raw)>limit:raise ValueError()
@@ -73,18 +73,19 @@ def parse(data):
 
 class Tiers:
     def __init__(self):self.snapshot=(0,{})
-    def get(self,s,amount):
+    def levels(self,s):
         stamp,data=self.snapshot
-        if stamp and 0<=time.time()-stamp<900:
-            for lo,hi,lev,mm in data.get(s,()):
-                if lo<=amount<hi:return lev,mm
+        return data.get(s,()) if stamp and 0<=time.time()-stamp<900 else ()
+    def get(self,s,amount):
+        for lo,hi,lev,mm in self.levels(s):
+            if lo<=amount<hi:return lev,mm
         return None
     def run(self,stop,keys):
         while not stop.is_set():
             try:
                 book=download(keys)
                 self.snapshot=(time.time(),book)
-                logging.info('模拟档位 · %s · %d 个合约 · ATUSDT 首档 %s', '币安只读' if keys else '币安网页',len(book),str(book['ATUSDT'][0][2])+'×' if 'ATUSDT' in book else '未知')
+                logging.info('模拟档位 · %s · 已获取 %d 个合约', '币安只读' if keys else '币安网页',len(book))
                 delay=300
             except Exception:
                 logging.warning('模拟档位同步失败 · 核对网络或在「数据源」配置只读档位。缺失或过期的合约不新开仓')

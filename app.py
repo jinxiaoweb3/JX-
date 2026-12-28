@@ -143,7 +143,7 @@ class App:
             icon=Path(sys.executable if getattr(sys,'frozen',False) else __file__).parent/'JX.ico'
             try:root.iconbitmap(default=str(icon));root.iconbitmap(str(icon))
             except tk.TclError:pass
-        root.title('JX 自动交易机器人 V3.11.0   |   币安合约全市场扫描')
+        root.title('JX 自动交易机器人 V3.12.0   |   币安合约全市场扫描')
         root.configure(bg=BG)
         root.geometry('1160x800')
         root.minsize(995,680)
@@ -185,7 +185,7 @@ class App:
         roundrect(logo,39,39,13,GREEN)
         logo.create_line(5,21,12,21,16,10,22,29,26,17,29,21,34,21,width=3,fill=BG,joinstyle='round')
         tk.Label(top,text='JX 自动交易机器人',bg=BG,fg=TEXT,font=(FONT,18,'bold')).pack(side='left')
-        tk.Label(top,text='  V3.11.0   ',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
+        tk.Label(top,text='  V3.12.0   ',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
         desktools.btn(top,'添加 API',lambda:desktools.api(self,MODES[self.mode.get()]))
         self.pushbtn=desktools.btn(top,'消息推送',lambda:desktools.hooks(self))
         desktools.btn(top,'更新教程',lambda:desktools.help_page(self))
@@ -277,7 +277,9 @@ class App:
         self.target=entry(line,8)
         field(line,'每户日盈利目标 U')
         self.daily=entry(line,8)
-        field(line,'留空不限 · 任一户达标暂停全组')
+        field(line,'每仓保证金 U')
+        self.fixed=entry(line,8)
+        field(line,'留空自动')
         def confirm_early():
             if self.early.get() and not messagebox.askyesno('边扫边开','检查至少 32 个可交易合约、其中有效率达到 90% 后，有候选可在全轮完成前开仓。可能错过更高评分，也可能在全市场数据不完整时成交。启用本模式？'):
                 self.early.set(False)
@@ -348,6 +350,8 @@ class App:
         root.update_idletasks()
         controls.master.reflow();logs.master.reflow()
         root.update_idletasks()
+        self.hook_path=BASE/'webhooks.dpapi'
+        self.channel.restore(self.hook_path)
         self.restore()
         threading.Thread(target=shortcut.install,args=(BASE,),daemon=True).start()
         self.changed()
@@ -544,7 +548,7 @@ class App:
         values=dict(mode=self.mode.get(),margin=self.margin.current(),lev=self.lev.get(),
                     count=self.count.current(),kind=self.kind.current(),slots=self.slots.current(),
                     exit_minutes=self.config().exit_minutes,only=self.only.get(),basis=self.basis.get(),rule=vars(self.rule),early=self.early.get())
-        for key in ('target','daily','budget','losslimit'):
+        for key in ('target','daily','budget','losslimit','fixed'):
             text=getattr(self,key).get().strip()
             if text and (not text.isascii() or not all(c in '0123456789.eE+-' for c in text)):
                 raise ValueError('请填写有效数值')
@@ -556,14 +560,15 @@ class App:
         if not f.exists():return
         try:
             v=json.loads(f.read_text(encoding='utf8'))
+            v.setdefault('fixed','')
             if v['mode'] not in MODES or type(v['lev'])!=int or not 1<=v['lev']<=126:raise ValueError
             for name in ('margin','count','kind','slots'):
                 if type(v[name])!=int or not 0<=v[name]<len(getattr(self,name)['values']):raise ValueError
             pulse.Settings(['ISOLATED','CROSSED'][v['margin']],v['lev']%126,
                   ['auto','pct','usdt'][v['kind']],float(v['target'] or 0) if v['kind'] else 0,
-                  float(v['daily'] or 0),v['slots']+1,float(v['budget']),float(v['losslimit']))
+                  float(v['daily'] or 0),v['slots']+1,float(v['budget']),float(v['losslimit']),fixed=float(v['fixed'] or 0))
             for name in ('margin','count','kind','slots'):getattr(self,name).current(v[name])
-            for name in ('target','daily','budget','losslimit'):
+            for name in ('target','daily','budget','losslimit','fixed'):
                 w=getattr(self,name)
                 w.delete(0,'end')
                 w.insert(0,v[name])
@@ -598,9 +603,11 @@ class App:
     def showlev(self,v):
         self.mult.set('最高' if int(v)==126 else v+'×')
     def config(self):
+        fixed=self.fixed.get().strip()
+        if fixed and not float(fixed)>0:raise ValueError('每仓保证金须大于零，留空自动')
         return pulse.Settings(['ISOLATED','CROSSED'][self.margin.current()],self.lev.get()%126,
              ['auto','pct','usdt'][self.kind.current()],float(self.target.get().strip() or 0) if self.kind.current() else 0,
-             float(self.daily.get().strip() or 0),int(self.slots.get()),float(self.budget.get()),float(self.losslimit.get()),self.rule,self.early.get(),(0,15,30,60,120)[self.exitbox.current()])
+             float(self.daily.get().strip() or 0),int(self.slots.get()),float(self.budget.get()),float(self.losslimit.get()),self.rule,self.early.get(),(0,15,30,60,120)[self.exitbox.current()],float(fixed or 0))
     def inquiry(self):
         if self.worker or self.querying or self.installing:return
         mode=MODES[self.mode.get()]
@@ -647,6 +654,8 @@ class App:
         if cfg.rule.news and not any(k in self.sources for k in ('AiCoin','律动')):
             messagebox.showerror('快讯未授权','请先在「数据源」配置 AiCoin 或律动，或关闭快讯过滤。')
             return
+        if cfg.fixed:
+            logging.info('每户每仓目标 %.5f U · 名义价值按各户实际杠杆计算 · 超风险预算跳过',cfg.fixed)
         n=int(self.count.get())
         keys=[None]*n
         if mode!='paper':
@@ -657,7 +666,8 @@ class App:
             if cfg.exit_minutes and not messagebox.askyesno('确认反转离场',f'持仓达到 {cfg.exit_minutes} 分钟且收盘趋势反转时，将自动市价平仓。包含已持有的受管仓位，暂停开仓期间仍执行。确定启用？'):return
             if mode=='live':
                 if not messagebox.askyesno('实盘风险与免责声明',desktools.DISCLAIMER+'\n\n已阅读并同意继续？'):return
-                hint=("边扫边开，未等完整市场排名。 " if cfg.early else "")+f"策略 {strategies.NAMES[cfg.rule.style]}，将自动交易 {n} 个真实账户，{self.margin.get()}，杠杆 {self.mult.get()}。每户最多 {cfg.slots} 仓，单笔预算 {cfg.budget} U，日预算 {cfg.day_limit} U。全仓可能损失共享余额。\n无法保证同时成交。仅限已授权账户，输入 LIVE-50 确认。"
+                sizing=f"每户每仓目标保证金 {cfg.fixed:g} U，名义金额可超过自动模式的 15 U。 " if cfg.fixed else "按风险自动定仓，名义上限 15 U。 "
+                hint=sizing+("边扫边开，未等完整市场排名。 " if cfg.early else "")+f"策略 {strategies.NAMES[cfg.rule.style]}，将自动交易 {n} 个真实账户，{self.margin.get()}，杠杆 {self.mult.get()}。每户最多 {cfg.slots} 仓，单笔预算 {cfg.budget} U，日预算 {cfg.day_limit} U。全仓可能损失共享余额。\n无法保证同时成交。仅限已授权账户，输入 LIVE-50 确认。"
                 if simpledialog.askstring('实盘确认',hint)!='LIVE-50':return
         self.files=[]
         for v in self.metrics[:3]:v.set('—')
@@ -778,6 +788,7 @@ if __name__=='__main__':
             from websockets.sync.client import connect
             pulse.rehearsal()
             pulse.rehearsal_checks()
+            if os.name=='nt' and alerts.unprotect(alerts.protect(b'JX offline check'))!=b'JX offline check':raise ValueError()
             probe=tk.Tk()
             probe.withdraw()
             probe.update_idletasks()

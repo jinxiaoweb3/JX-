@@ -80,6 +80,13 @@ class UITest(unittest.TestCase):
         ui.exitbox.current(2)
         assert ui.config().exit_minutes==30
         ui.lev.set(15)
+        ui.fixed.insert(0,'1.5')
+        assert ui.config().fixed==1.5
+        group=app.desktools.sources(ui)
+        details=app.desktools.coverage_window(ui,group,[('ABCUSDT','UM','PERPETUAL','50×','已匹配')],'test')
+        win.update_idletasks()
+        details.destroy()
+        group.destroy()
         original=ui.config()
         ui.close()
         import json
