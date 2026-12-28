@@ -58,7 +58,13 @@ https://github.com/jinxiaoweb3/JX-/releases/latest
 05   边扫边开
 默认等待整轮。勾选后优先扫描可交易 USDT 永续，涨跌榜靠前的优先。已检查至少 32 个可交易合约且其中有效率至少 90% 时，有候选即可提前检查。每分钟最多一次入场决策，不代表全市场最优，可能错过后续更高分。暂停、限额、过期、点差、止损等检查仍生效。
 
-06   主题与图标
+06   持仓、推送与网络排查
+标记价是默认的预估盈亏基准，最新价模式按最近成交估算，切换不更改下单或止损。推送过期会使用快照，数据不足显示横线。账户序号按启动时的顺序排列。
+网络异常时先暂停新开仓。实盘请在币安检查仓位、成交、普通挂单和条件单，不要因超时重复提交。模拟模式仅检查本地状态。查看数据目录 desktop.log 中的阶段及 DNS、TLS、连接或超时提示，切勿分享密钥。
+消息推送中勾选包含本地模拟，测试后还需启用。重启后需再次配置。测试与离线自检不会创建真实仓位。
+多 IP 白名单在添加 API 内，仅整理自己控制的公网出口，不能随机创建 IP 或把其他平台出口变成本机出口。
+
+07   主题与图标
 在顶栏选择主题，重启后生效。Windows 如仍缓存旧任务栏图标，取消固定旧图标，用新桌面快捷方式启动后再固定。更新时始终使用桌面快捷方式或 Start.bat。"""
 
 def dialog(ui,title):
@@ -75,8 +81,41 @@ def label(w,text,color=MUTED,size=10):
     item.pack(anchor='w',pady=4)
     return item
 
+class Capsule(tk.Canvas):
+    def __init__(self,parent,text,fn,var=None,value=None,width=None,primary=False):
+        from tkinter.font import Font
+        self.font=Font(family=FONT,size=10,weight='bold')
+        self.w=width or self.font.measure(text)+28
+        super().__init__(parent,width=self.w,height=33,bg=parent['bg'],cursor='hand2',highlightthickness=0,takefocus=True)
+        self.fn,self.var,self.value,self.primary=fn,var,value,primary
+        self.title=text
+        self.busy=False
+        self.bind('<Enter>',lambda _:self.draw(True))
+        self.bind('<Leave>',lambda _:self.draw())
+        for event in ('<Button-1>','<Return>','<space>'):self.bind(event,lambda _:self.invoke())
+        if var is not None:
+            ident=var.trace_add('write',lambda *_:self.draw())
+            self.bind('<Destroy>',lambda _:var.trace_remove('write',ident))
+        self.draw()
+    def draw(self,hot=False):
+        selected=self.primary or (self.var is not None and self.var.get()==self.value)
+        self.delete('all')
+        base=GREEN if selected else paint('#26374d')
+        color=paint('#263449') if self.busy else (paint('#95f3cf') if selected else paint('#384b64')) if hot else base
+        self.create_line(16,16,self.w-16,16,width=31,capstyle='round',fill=color)
+        self.create_text(self.w/2,16,text=self.title,font=self.font,fill=MUTED if self.busy else BG if selected else TEXT)
+    def config(self,**kw):
+        if 'state' in kw:self.busy=kw.pop('state')=='disabled'
+        if 'text' in kw:self.title=kw.pop('text')
+        if kw:super().config(**kw)
+        self.draw()
+    def invoke(self):
+        if self.busy:return
+        if self.var is not None:self.var.set(self.value)
+        return self.fn()
+
 def btn(parent,text,fn):
-    b=tk.Button(parent,text=text,font=(FONT,10,'bold'),bg=CARD,fg=GREEN,relief='flat',command=fn,padx=9,pady=5,cursor='hand2')
+    b=Capsule(parent,text,fn)
     b.pack(side='left',padx=(0,7))
     return b
 
@@ -154,26 +193,74 @@ def api(ui,mode):
         if ip.get() and ip.get()!='查询失败':
             w.clipboard_clear();w.clipboard_append(ip.get())
     btn(f,'复制 IP',copy)
+    btn(f,'多 IP 白名单',lambda:addresses(ui,w,ip.get()))
+    return w
+
+def parse_ips(raw):
+    import ipaddress,re
+    result=[]
+    for word in re.split(r'[\s,，;；]+',raw.strip()):
+        if not word:continue
+        ip=ipaddress.IPv4Address(word)
+        if not ip.is_global or ip.is_multicast:raise ValueError()
+        result.append(str(ip))
+    return list(dict.fromkeys(result))
+
+def addresses(ui,parent,ip):
+    w=dialog(ui,'多 IP 白名单助手')
+    w.transient(parent)
+    label(w,'只添加你控制且实际用于 JX 的固定公网 IPv4。可粘贴多个地址，空格、逗号或换行分隔。这里只做格式检查和去重，不改变路由，不会提交到币安。')
+    label(w,'AICoin 的「币安 API 授权 → 获取 IP 地址」用于该平台发出的请求。其地址不能作为本机出口。请为不同平台使用独立密钥。',GREEN)
+    area=tk.Text(w,width=54,height=7,font=(FONT,10),bg=CARD,fg=TEXT,insertbackground=TEXT,relief='flat',padx=12,pady=10)
+    area.pack(fill='x',pady=8)
+    area.insert('1.0',getattr(ui,'trusted_ips',''))
+    status=label(w,'仅在本次窗口会话保存。请逐个核实地址归属。')
+    def add():
+        try:val=parse_ips(ip)
+        except ValueError:val=[]
+        if not val:status.config(text='请先在添加 API 窗口查询公网地址。');return
+        area.insert('end',' '+ip)
+    def copy():
+        try:ips=parse_ips(area.get('1.0','end'))
+        except ValueError:status.config(text='含有无效或非公网 IPv4，未复制。');return
+        if not ips:status.config(text='请填写已核实的公网 IPv4。');return
+        ui.trusted_ips=' '.join(ips)
+        area.delete('1.0','end');area.insert('1.0',ui.trusted_ips)
+        w.clipboard_clear();w.clipboard_append(ui.trusted_ips)
+        status.config(text=f'已复制 {len(ips)} 个地址，尚未提交到币安。')
+    def close():
+        w.destroy()
+        if parent.winfo_exists():parent.grab_set()
+    w.protocol('WM_DELETE_WINDOW',close)
+    line=row(w)
+    btn(line,'加入查询结果',add);btn(line,'去重并复制',copy);btn(line,'返回',close)
     return w
 
 def hooks(ui):
     w=dialog(ui,'群机器人推送')
     label(w,'企业微信群或钉钉群中添加机器人，复制 Webhook。钉钉使用关键词时请包含 JX，启用加签时填写下方密钥。普通个人微信不可直接使用。')
-    state=label(w,'本次会话已启用' if ui.channel.config else '当前未启用',GREEN)
+    state=label(w,ui.channel.status,GREEN)
+    paper=tk.BooleanVar(value=ui.channel.paper)
+    tk.Checkbutton(w,text='包含本地模拟的开仓、平仓和止盈止损',variable=paper,fg=TEXT,bg=BG,selectcolor=CARD,activebackground=BG,activeforeground=TEXT,font=(FONT,10)).pack(anchor='w',pady=5)
+    label(w,'测试消息只检查连通性。请点击启用本次推送，重启软件后需要重新启用。')
     hook=secret(w,'Webhook 地址（仅支持官方 HTTPS 地址）')
     sec=secret(w,'钉钉加签密钥（可选）')
     label(w,'启用后该群可见模式、账户序号、合约、方向、数量、价格及运行告警。不会发送币安密钥。退出后需重新配置。')
     def config():
         c=(hook.get().strip(),sec.get().strip())
+        if not any(c) and ui.channel.config:return ui.channel.config
         try:alerts.target(*c)
         except ValueError as e:messagebox.showerror('配置无效',str(e),parent=w);return
         return c
     def test():
         c=config()
-        if c:background(w,button,lambda:alerts.post(c,'连通测试 · 未触发交易') or True,lambda ok:state.config(text='测试成功' if ok else '测试失败，请核对网络、关键词和加签'))
+        if c:background(w,button,lambda:alerts.post(c,'【模拟示例】开仓 → 止盈平仓 · 仅测试消息，未触发交易') or True,lambda ok:state.config(text='测试成功' if ok else '测试失败，请核对网络、关键词和加签'))
     def enable():
         c=config()
-        if c:ui.channel.set(c);w.destroy()
+        if c:
+            ui.channel.paper=paper.get()
+            ui.channel.set(c)
+            w.destroy()
     def off():
         ui.channel.set(None);w.destroy()
     f=row(w)

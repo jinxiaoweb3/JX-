@@ -33,16 +33,21 @@ def post(config,text):
 class Channel:
     def __init__(self):
         self.config=None
+        self.paper=True
+        self.status="当前未启用"
         self.pending=queue.Queue(80)
         self.thread=None
     def set(self,config):
         if config:target(*config)
         self.config=config
+        self.status=('已启用 · '+('含模拟' if self.paper else '不含模拟')) if config else '推送已关闭'
+        logging.info(self.status)
         if config and not self.thread:
             self.thread=threading.Thread(target=self.run,daemon=True)
             self.thread.start()
     def emit(self,text):
         config=self.config
+        if not self.paper and text.startswith("【模拟】"):return
         if config:
             try:self.pending.put_nowait((config,text))
             except queue.Full:logging.warning('推送队列已满，一条通知未发送')
@@ -50,6 +55,22 @@ class Channel:
         while True:
             cfg,text=self.pending.get()
             if self.config!=cfg:continue
-            try:post(cfg,text)
-            except Exception:logging.warning('消息推送失败，请查看群机器人权限、关键词、加签或网络')
+            time.sleep(.25)
+            group=[text]
+            while len(group)<5:
+                try:other,msg=self.pending.get_nowait()
+                except queue.Empty:break
+                if other==cfg:group.append(msg)
+                elif other==self.config:
+                    try:self.pending.put_nowait((other,msg))
+                    except queue.Full:logging.warning('推送队列已满')
+                    break
+            if cfg!=self.config:continue
+            try:
+                post(cfg,'\n────────\n'.join(group))
+                self.status='群机器人已接收 · '+time.strftime('%H:%M:%S')
+                logging.info('%s · %d 条',self.status,len(group))
+            except Exception:
+                self.status='推送失败 · '+time.strftime('%H:%M:%S')
+                logging.warning('消息推送失败，请查看群机器人权限、关键词、加签或网络')
             time.sleep(.3)

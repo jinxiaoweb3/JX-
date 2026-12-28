@@ -1,6 +1,6 @@
 """JX 自动交易机器人 | Python 3.10+ | python pulse.py --help"""
 import argparse, datetime as dt, getpass, hashlib, hmac, json, logging, math, os
-import ssl
+import ssl,quotes
 TLS=ssl.create_default_context()
 import socket, time, urllib.parse, urllib.request, urllib.error, uuid
 from decimal import Decimal as D
@@ -18,6 +18,24 @@ class Halt(Exception): pass
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
         return None
+
+def diagnosis(exc):
+    if isinstance(exc,(Reject,Halt)):return str(exc)
+    reason=getattr(exc,'reason',exc)
+    if isinstance(reason,socket.gaierror):return 'DNS 解析失败，检查网络和 DNS'
+    if isinstance(reason,ssl.SSLCertVerificationError):return 'TLS 证书校验失败，检查系统时间及代理'
+    if isinstance(reason,ssl.SSLError):return 'TLS 连接失败'
+    if isinstance(reason,TimeoutError):return '连接或读取超时'
+    if isinstance(reason,ConnectionRefusedError):return '连接被拒绝，检查代理或网络'
+    if isinstance(reason,ConnectionResetError):return '连接被重置'
+    if isinstance(reason,ConnectionAbortedError):return '连接中止'
+    if isinstance(exc,urllib.error.URLError):
+        num=getattr(reason,'winerror',None) or getattr(reason,'errno',None)
+        return 'URLError 网络连接失败'+(' (错误号 %d)'%num if type(num)==int else '')
+    return type(exc).__name__
+
+def failure(e):
+    return (getattr(e,'operation','')+' '+diagnosis(e)).strip()
 
 class API:
     def __init__(self,mode,keys=None):
@@ -55,7 +73,10 @@ class API:
             if e.code in (418,429): raise Halt('请求限频，停止并核查持仓') from None
             try: code=json.loads(e.read()).get('code')
             except Exception: code=None
-            raise Reject(code) from None
+            raise Reject(code if code is not None else 'HTTP %d'%e.code) from None
+        except (urllib.error.URLError,TimeoutError,ConnectionError,ssl.SSLError) as exc:
+            exc.operation=method+' '+path
+            raise
     def auth(self,path,method='GET',**kw):
         return self.call(path,method,True,**kw)
     def sync(self):
@@ -147,6 +168,26 @@ class Session:
         self.progress=None
         self.prices={}
         self.pending=set()
+        self.feed=quotes.Quotes()
+        self.mark_cache={}
+        self.mark_lock=threading.Lock()
+        self.symbol_locks={}
+    def paper_mark(self,api,s):
+        value,_=self.feed.read(s,'mark')
+        if value is not None:return value
+        with self.mark_lock:
+            lock=self.symbol_locks.setdefault(s,threading.Lock())
+        with lock:
+            item=self.mark_cache.get(s)
+            if item and time.monotonic()-item[0]<1:
+                if item[2]:raise Halt(item[2])
+                return item[1]
+            try:value=api.mark(s)
+            except Exception as e:
+                self.mark_cache[s]=(time.monotonic(),None,failure(e))
+                raise
+            self.mark_cache[s]=(time.monotonic(),value,None)
+            return value
     def prices_loop(self,api,stop):
         while not stop.is_set():
             try:
@@ -252,7 +293,7 @@ def commands(session,team):
             logging.info('账户 %d 手动平仓已处理，核对持仓与历史记录',m.num)
         except Exception as e:
             (ROOT/'PAUSE').touch()
-            logging.error('平仓未确认，已暂停开仓，请核查交易所仓位和保护单 %s',type(e).__name__)
+            logging.error('平仓未确认，已暂停开仓，请核查交易所仓位和保护单 %s',failure(e))
         finally:session.pending.discard(tag)
 
 
@@ -426,7 +467,7 @@ class Scanner:
                 logging.error('触发限频，暂停新开仓，检查账户后重启')
                 return
             except Exception as e:
-                logging.error('全市场扫描失败 %s，本轮不下单',type(e).__name__)
+                logging.error('全市场扫描失败 %s，本轮不下单',failure(e))
 
 def choose(api,budget,result,cfg=None):
     end,picks=result
@@ -560,8 +601,8 @@ def enter(api,p,prepared=False):
                      closePosition='true',clientAlgoId=p['tag']+k)
         if len(guards(api,p))!=2: raise Halt('保护单未确认')
         p['phase']='protected'
-    except BaseException:
-        logging.error('开仓或保护单状态异常，尝试核对并紧急平仓')
+    except BaseException as exc:
+        logging.error('账户 %s 开仓或保护单状态异常 · %s，尝试核对并紧急平仓',getattr(api,'num','—'),failure(exc))
         time.sleep(1)
         emergency(api,p)
 
@@ -570,7 +611,8 @@ def monitor(api,st):
     if not items:return
     if api.mode=='paper':
         for p in items:
-            mark=api.mark(p['symbol'])
+            session=getattr(api,'session',None)
+            mark=session.paper_mark(api,p['symbol']) if session else api.mark(p['symbol'])
             update_quote(p,mark)
             if paper_result(p,mark) is not None:
                 paper_close(api,p,mark,'止盈' if p['d']*(mark-float(p['tp']))>=0 else '止损')
@@ -597,7 +639,8 @@ def monitor(api,st):
             for o in guards(api,p):
                 api.auth('algoOrder','DELETE',algoId=o['algoId'])
             closed.append(p)
-        except Exception:
+        except Exception as e:
+            logging.error('账户 %02d · %s 保护单核对异常 · %s',api.num,p['symbol'],failure(e))
             failures.append(p['symbol'])
     if closed:
         balance,free=api.balance()
@@ -677,13 +720,17 @@ def ready(st,cfg):
     return (len(holdings(st))<cfg.slots and risk(st,cfg)>0 and time.time()>=st['cool']
             and (not cfg.daily or st['balance']-st['start']+1e-9<cfg.daily))
 
-def batch(pool,team,fn):
+def batch(pool,team,fn,stage="操作"):
     tasks=[pool.submit(fn,m) for m in team]
     ok=True
     for m,f in zip(team,tasks):
         try:f.result()
         except Exception as e:
-            logging.error('账户 %s 操作异常 %s，核查持仓与挂单',m.num,str(e) if isinstance(e,(Halt,Reject)) else type(e).__name__)
+            mode={'paper':'模拟','demo':'测试网','live':'实盘'}.get(m.mode,'账户')
+            tip='模拟状态待核对，未向币安下单' if m.mode=='paper' else '核对持仓、成交、普通挂单及条件单'
+            logging.error('%s · 账户 %02d · %s异常 · %s · %s',mode,m.num,stage,failure(e),tip)
+            if stage in ('提交订单','开仓预检','同步余额') or not (ROOT/'PAUSE').exists():
+                notify(m,stage+'异常',detail=diagnosis(e)+' · '+tip)
             ok=False
     return ok
 
@@ -706,11 +753,11 @@ def execute(pool,team,proto,cfg,cancel):
     orders={m:dict(proto,tag='jx'+uuid.uuid4().hex[:18]) for m in team}
     if any(len(holdings(m.st))>=cfg.slots or any(x['symbol']==proto['symbol'] for x in holdings(m.st)) for m in team):return
     if any('start' in m.st and not ready(m.st,cfg) for m in team):return
-    if not batch(pool,team,lambda m:configure(m,orders[m],cfg)):return
+    if not batch(pool,team,lambda m:configure(m,orders[m],cfg),"开仓预检"):return
     if cancel():
         logging.info('未开仓 · 预检后信号过期或已暂停')
         return
-    if not batch(pool,team,lambda m:send(m,orders[m])):
+    if not batch(pool,team,lambda m:send(m,orders[m]),"提交订单"):
         (ROOT/'PAUSE').touch()
         notify(team[0],'全组暂停 · 可能部分成交，请逐户核查持仓及保护单')
         logging.error('可能部分成交，已暂停全部新开仓。必须逐户核对，未自动回滚。')
@@ -758,6 +805,8 @@ def run(mode,keys=None,stop=None,cfg=None,report=None,session=None):
         scanner.early=bool(cfg and cfg.early)
         logging.info('本次策略 · %s',strat.NAMES[scanner.rule.style])
         scanner.session=session or Session()
+        for m in team:m.session=scanner.session
+        threading.Thread(target=scanner.session.feed.run,args=(team[0],scanner.stop),daemon=True).start()
         prices=threading.Thread(target=scanner.session.prices_loop,args=(team[0],scanner.stop),daemon=True)
         prices.start()
         thread=threading.Thread(target=scanner.loop,daemon=True)
@@ -795,14 +844,15 @@ def drive(team,pool,scanner,stop,cfg):
                 b,free=m.balance()
                 m.st.update(wallet=b,free=free,updated=time.time())
                 save(m.file,m.st)
-            if not batch(pool,team,sync_balance):pause.touch()
+            if not batch(pool,team,sync_balance,"同步余额"):pause.touch()
             refresh_at=time.monotonic()+30
         active=[m for m in team if holdings(m.st)]
+        scanner.session.feed.watch(p['symbol'] for m in active for p in holdings(m.st))
         if active and time.monotonic()>=next_watch:
-            if not batch(pool,active,check):
+            if not batch(pool,active,check,"持仓检查"):
                 if not pause.exists():notify(team[0],'全组暂停 · 持仓管理异常，请立即核查')
                 pause.touch()
-            next_watch=time.monotonic()+4
+            next_watch=time.monotonic()+(1 if api.mode=='paper' else 4)
             sync_trades=min(sync_trades,time.monotonic()+2) if any(m.st.get("history") and m.st["history"][-1]["net"] is None for m in active) else sync_trades
         if scanner.failed and active:
             pause.touch()
@@ -811,7 +861,7 @@ def drive(team,pool,scanner,stop,cfg):
         result=scanner.result
         if scanner.failed:raise Halt('行情扫描已停止，请检查限频')
         if not result or result[0]<=last:
-            scanner.wake.wait(.5)
+            scanner.wake.wait(.2 if api.mode=='paper' else .5)
             scanner.wake.clear()
             continue
         last=result[0]
@@ -839,7 +889,7 @@ def drive(team,pool,scanner,stop,cfg):
             if p:
                 execute(pool,team,p,cfg,lambda:stop.is_set() or pause.exists() or api.now()-last>=55000 or scanner.failed)
         except (Reject,OSError,ValueError) as e:
-            logging.warning('本轮跳过，检查行情及目标参数 %s',type(e).__name__)
+            logging.warning('本轮跳过，检查行情及目标参数 %s',failure(e))
 
 def read_balances(mode,keys):
     if mode not in ('live','demo'):raise Halt('请选择币安测试网或真实交易')

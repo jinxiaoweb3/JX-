@@ -1,4 +1,4 @@
-from desktools import paint
+from desktools import paint,Capsule
 """Read-only Tk candlestick view. No trading client or credentials."""
 import tkinter as tk
 from tkinter import ttk
@@ -41,10 +41,7 @@ class Chart:
         box.bind('<<ComboboxSelected>>',lambda _:self.request())
         self.period=tk.StringVar(value='1m')
         for p in ('查看','1m','5m','15m'):
-            opts=dict(text=p,font=(font,9,'bold'),bg=paint('#273953'),fg=ink,bd=0,padx=10,pady=3,
-                      activebackground=paint('#385776'),activeforeground=ink,cursor='hand2',command=self.request)
-            if p=='查看':b=tk.Button(line,**opts)
-            else:b=tk.Radiobutton(line,variable=self.period,value=p,indicatoron=False,selectcolor=paint('#08775c'),**opts)
+            b=Capsule(line,p,self.request,None if p=='查看' else self.period,p,width=54)
             b.pack(side='left',padx=2)
         for t,col in [('EMA 9',paint('#f5bf65')),('EMA 21',paint('#aa9aff'))]:
             tk.Label(line,text=t,bg=card,fg=col,font=self.font).pack(side='left',padx=6)

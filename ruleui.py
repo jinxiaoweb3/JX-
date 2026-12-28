@@ -1,4 +1,5 @@
 from desktools import paint
+from desktools import Capsule
 import tkinter as tk
 from tkinter import ttk,messagebox
 import strategies as st
@@ -17,9 +18,7 @@ def edit(ui,bg,card,text,green,muted,font):
     style=tk.IntVar(value=ui.rule.style)
     desc=tk.StringVar()
     for i,name in enumerate(st.NAMES):
-        tk.Radiobutton(line,variable=style,value=i,text=name,indicatoron=0,bd=0,bg=card,fg=text,
-            activebackground=paint('#385776'),activeforeground=text,selectcolor=paint('#08775c'),
-            font=(font,10,'bold'),padx=12,pady=7,command=lambda:populate(st.PRESETS[style.get()])).pack(side='left',padx=3)
+        Capsule(line,name,lambda:populate(st.PRESETS[style.get()]),style,i).pack(side='left',padx=3)
     tk.Label(w,textvariable=desc,wraplength=480,justify='left',fg=green,bg=bg,font=(font,10)).pack(anchor='w',pady=(0,12))
     grid=tk.Frame(w,bg=card,padx=16,pady=12)
     grid.pack(fill='x')
@@ -59,8 +58,8 @@ def edit(ui,bg,card,text,green,muted,font):
         w.destroy()
     populate(ui.rule)
     tk.Label(w,text='仅用已收盘 K 线。方案未经实盘验证，建议先模拟。',bg=bg,fg=muted,font=(font,9)).pack(anchor='w',pady=12)
-    tk.Button(w,text='应用方案',command=save,bg=green,fg=bg,relief='flat',font=(font,10,'bold'),padx=17,pady=5).pack(side='right')
-    tk.Button(w,text='恢复预设',command=lambda:populate(st.PRESETS[style.get()]),bg=card,fg=text,relief='flat',padx=12,pady=5).pack(side='right',padx=10)
+    Capsule(w,'应用方案',save,primary=True).pack(side='right')
+    Capsule(w,'恢复预设',lambda:populate(st.PRESETS[style.get()])).pack(side='right',padx=10)
     w.update_idletasks()
     w.geometry('+%d+%d'%(max(0,ui.root.winfo_rootx()+(ui.root.winfo_width()-w.winfo_width())//2),max(0,ui.root.winfo_rooty()+45)))
     return w

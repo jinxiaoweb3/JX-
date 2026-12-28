@@ -3,7 +3,7 @@ import os,sys,logging,threading,csv,json,queue,time
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog
-import alerts,desktools
+import alerts,desktools,quotes
 import pulse,updater,candles,shortcut,ruleui,strategies
 
 BASE=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'Pulse50Group'
@@ -44,7 +44,9 @@ class Pill(tk.Canvas):
         self.draw()
     def draw(self,hot=False):
         color=paint('#263449') if self.disabled else (paint('#95f3cf') if self.color==GREEN else paint('#384b64')) if hot else self.color
-        roundrect(self,103,35,17,color)
+        self.delete('shell')
+        self.create_line(17,17,86,17,width=34,fill=color,capstyle='round',tags='shell')
+        self.tag_lower('shell')
         self.itemconfigure(self.caption,fill=MUTED if self.disabled else self.ink)
     def config(self,**kw):
         if 'text' in kw:self.itemconfigure(self.caption,text=kw.pop('text'))
@@ -133,11 +135,14 @@ class App:
         self.accounts={'demo':[],'live':[]}
         self.channel=alerts.Channel()
         self.early=tk.BooleanVar(value=False)
+        self.basis=tk.StringVar(value='标记价')
+        self.snapshot=[]
+        self.feed_key=None
         if os.name=='nt':
             icon=Path(sys.executable if getattr(sys,'frozen',False) else __file__).parent/'JX.ico'
             try:root.iconbitmap(default=str(icon));root.iconbitmap(str(icon))
             except tk.TclError:pass
-        root.title('JX 自动交易机器人 V3.7.0   |   币安合约全市场扫描')
+        root.title('JX 自动交易机器人 V3.8.0   |   币安合约全市场扫描')
         root.configure(bg=BG)
         root.geometry('1160x800')
         root.minsize(995,680)
@@ -160,7 +165,7 @@ class App:
         style.configure('.',font=(FONT,10))
         for ctl in ['TEntry','TCombobox']:
             style.configure(ctl,fieldbackground=paint('#26354a'),foreground=TEXT,background=paint('#26354a'),
-                            bordercolor=paint('#34445a'),lightcolor=paint('#26354a'),darkcolor=paint('#26354a'),arrowcolor=GREEN,padding=4,insertcolor=TEXT)
+                            bordercolor=paint('#26354a'),lightcolor=paint('#26354a'),darkcolor=paint('#26354a'),arrowcolor=GREEN,padding=4,insertcolor=TEXT)
             style.map(ctl,fieldbackground=[('readonly',paint('#26354a')),('disabled',paint('#1d2a3c'))],foreground=[('disabled',MUTED),('readonly',TEXT)])
         style.configure('Vertical.TScrollbar',background=paint('#384b63'),troughcolor=CARD,bordercolor=CARD,arrowcolor=MUTED)
         root.option_add('*TCombobox*Listbox.background',paint('#253449'))
@@ -179,9 +184,9 @@ class App:
         roundrect(logo,39,39,13,GREEN)
         logo.create_line(5,21,12,21,16,10,22,29,26,17,29,21,34,21,width=3,fill=BG,joinstyle='round')
         tk.Label(top,text='JX 自动交易机器人',bg=BG,fg=TEXT,font=(FONT,18,'bold')).pack(side='left')
-        tk.Label(top,text='  V3.7.0   ',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
+        tk.Label(top,text='  V3.8.0   ',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
         desktools.btn(top,'添加 API',lambda:desktools.api(self,MODES[self.mode.get()]))
-        desktools.btn(top,'消息推送',lambda:desktools.hooks(self))
+        self.pushbtn=desktools.btn(top,'消息推送',lambda:desktools.hooks(self))
         desktools.btn(top,'更新教程',lambda:desktools.help_page(self))
         desktools.btn(top,'免责声明',lambda:desktools.help_page(self,True))
         theme=ttk.Combobox(top,values=desktools.THEMES,width=6,state='readonly')
@@ -224,15 +229,25 @@ class App:
         self.settings=[]
         def field(f,name):
             tk.Label(f,text=name,bg=CARD,fg=MUTED,font=(FONT,10)).pack(side='left',padx=(0,5))
+        def capsule(f,widget,width,**kw):
+            surface=paint('#26354a')
+            wrap=tk.Canvas(f,bg=CARD,width=1,height=31,bd=0,highlightthickness=0)
+            child=widget(wrap,width=width,font=(FONT,10),**kw)
+            child.update_idletasks()
+            size=child.winfo_reqwidth()+16
+            height=max(31,child.winfo_reqheight()+2)
+            wrap.configure(width=size,height=height)
+            roundrect(wrap,size,height,14,surface)
+            wrap.create_window(size//2,height//2,window=child)
+            wrap.pack(side='left',padx=(0,9))
+            return child
         def box(f,options,w):
-            b=ttk.Combobox(f,values=options,width=w,state='readonly',font=(FONT,10))
+            b=capsule(f,ttk.Combobox,max(3,w-1),values=options,state='readonly')
             b.current(0)
-            b.pack(side='left',padx=(0,12))
             self.settings.append((b,'readonly'))
             return b
         def entry(f,w):
-            b=ttk.Entry(f,width=w,font=(FONT,10))
-            b.pack(side='left',padx=(0,12))
+            b=capsule(f,ttk.Entry,w-1)
             self.settings.append((b,'normal'))
             return b
         line=bar()
@@ -245,8 +260,8 @@ class App:
         self.mult=tk.StringVar(value='3×')
         tk.Label(line,textvariable=self.mult,width=6,bg=CARD,fg=GREEN,font=(FONT,10)).pack(side='left')
         self.lev.set(3)
-        field(line,'右端 = 每户最高')
-        field(line,'    同步账户数')
+        field(line,'右端为最高')
+        field(line,'  同步账户数')
         self.count=box(line,list(range(1,11)),4)
         self.count.bind('<<ComboboxSelected>>',self.changed)
         btn(line,'各户盈亏',self.details)
@@ -263,7 +278,14 @@ class App:
         def confirm_early():
             if self.early.get() and not messagebox.askyesno('边扫边开','检查至少 32 个可交易合约、其中有效率达到 90% 后，有候选可在全轮完成前开仓。可能错过更高评分，也可能在全市场数据不完整时成交。启用本模式？'):
                 self.early.set(False)
-        early=tk.Checkbutton(line,text='边扫边开',variable=self.early,command=confirm_early,bg=CARD,fg=GREEN,activebackground=CARD,activeforeground=TEXT,selectcolor=BG,font=(FONT,10,'bold'))
+        def toggle_early():
+            self.early.set(not self.early.get())
+            confirm_early()
+        early=desktools.Capsule(line,'边扫边开 · 关',toggle_early,width=125)
+        def update_early(*args):
+            early.primary=self.early.get()
+            early.config(text='边扫边开 · '+('开' if early.primary else '关'))
+        self.early.trace_add('write',update_early)
         early.pack(side='left',padx=8)
         self.settings.append((early,'normal'))
         line=bar()
@@ -324,7 +346,10 @@ class App:
         threading.Thread(target=shortcut.install,args=(BASE,),daemon=True).start()
         self.changed()
         self.tick()
+        self.fast_tick()
+        root.bind('<Destroy>',lambda e:root.after_cancel(self.fast_id) if e.widget is root else None,add='+')
     def make_trade_view(self,parent,style):
+        self.snapshot=[]
         self.session=pulse.Session()
         self.managed={}
         self.last_history=None
@@ -344,6 +369,8 @@ class App:
         self.track.pack(side='right',padx=12)
         self.toolbar=tk.Frame(parent,bg=BG)
         self.toolbar.pack(fill='x',padx=25,pady=(3,0))
+        self.basisbox=ttk.Combobox(self.toolbar,textvariable=self.basis,values=('标记价','最新价'),width=6,state='readonly')
+        self.basisbox.pack(side='left',padx=(0,8))
         self.total=tk.Label(self.toolbar,bg=BG,fg=GREEN,font=(FONT,11,'bold'))
         self.total.pack(side='left')
         self.stats=tk.Label(self.toolbar,bg=BG,fg=TEXT,font=(FONT,10))
@@ -397,7 +424,10 @@ class App:
         else:
             self.toolbar.pack(fill='x',padx=25,pady=(3,0),before=self.body)
             self.flat.pack_forget()
-            if title=='当前持仓':self.flat.pack(side='right',before=self.when)
+            self.basisbox.pack_forget()
+            if title=='当前持仓':
+                self.flat.pack(side='right',before=self.when)
+                self.basisbox.pack(side='left',before=self.total,padx=(0,8))
         self.pages[title].pack(fill='both',expand=True,padx=24,pady=7)
     def flatten(self):
         chosen=self.charts['当前持仓'].selection()
@@ -434,8 +464,15 @@ class App:
             remain=max(1,round((time.monotonic()-started)*(total-done)/done))
             eta='预计剩余 %d 分 %02d 秒'%divmod(remain,60)
         self.scantext.set(f'扫描 {done}/{total}   {ratio:.0%}   ·   {eta}')
-    def portfolio(self,states):
-        self.progress()
+    def fast_tick(self):
+        key=(id(self.session),self.session.feed.version,self.basis.get(),self.tab)
+        if self.worker and self.tab=='当前持仓' and self.snapshot and self.feed_key!=key:
+            self.feed_key=key
+            try:self.portfolio(self.snapshot,True)
+            except (ValueError,KeyError,IndexError):pass
+        self.fast_id=self.root.after(80,self.fast_tick)
+    def portfolio(self,states,quick=False):
+        if not quick:self.progress()
         def price(v):return '—' if v is None else ('%.10f'%float(v)).rstrip('0').rstrip('.')
         def stamp(v):return time.strftime('%m-%d %H:%M:%S',time.localtime(v)) if v else '—'
         def shade(x):return 'muted' if x is None else 'gain' if x>0 else 'loss' if x<0 else 'normal'
@@ -445,37 +482,44 @@ class App:
         self.managed={}
         floats=[]
         times=[]
+        streaming=False
+        use_last=self.basis.get()=="最新价"
+        now=time.time()
         for i,s in enumerate(states,1):
-            entries.extend((i,r) for r in s.get('history',[]))
+            if not quick:entries.extend((i,r) for r in s.get('history',[]))
             for p in pulse.holdings(s):
                 tag=p['tag']
                 self.managed[tag]=(self.files[i-1],i,p)
-                fresh=time.time()-p.get('quoted',0)<20 and self.worker is not None
-                pnl=p.get('pnl') if fresh else None
-                if pnl is not None:
+                last,mark,mt,ts=quotes.projection(p,self.session.feed,self.session.prices,now)
+                value=last if use_last and mark is not None else mark
+                if not self.worker:last=mark=value=None
+                pnl=roe=None
+                if value is not None and tag not in self.session.pending:
+                    pnl,roe=quotes.estimate(p,value)
                     floats.append(pnl)
-                    times.append(p['quoted'])
-                last,updated=self.session.prices.get(p['symbol'],(None,0))
+                    times.append(ts if use_last else mt)
+                    streaming=streaming or self.session.feed.read(p['symbol'],'last' if use_last else 'mark')[0] is not None
                 margin=p.get('margin_used',float(p['q'])*p['entry']/p['lev'])
                 side=('多' if p['d']==1 else '空')+str(p['lev'])+'×'
                 if tag in self.session.pending or p.get('manual_pending'):side='核对中'
-                values=(f'{i:02d}',p['symbol'],side,price(p['entry']),price(last if time.time()-updated<20 and self.worker else None),
-                    price(p.get('mark') if fresh else None),p['q'],f'{margin:.4f}',f'{pnl:+.4f}' if pnl is not None else '—',
-                    f"{p['roe']:+.2f}%" if pnl is not None else '—',price(p['tp']),price(p['sl']))
+                values=(f'{i:02d}',p['symbol'],side,price(p['entry']),price(last),
+                    price(mark),p['q'],f'{margin:.4f}',f'{pnl:+.4f}' if pnl is not None else '—',
+                    f"{roe:+.2f}%" if roe is not None else '—',price(p['tp']),price(p['sl']))
                 if not current.exists(tag):current.insert('','end',iid=tag)
                 current.item(tag,values=values,tags=(shade(pnl),))
         for tag in current.get_children():
             if tag not in self.managed:current.delete(tag)
         if not self.managed:self.placeholder.place(relx=.5,rely=.58,anchor='center')
         else:self.placeholder.place_forget()
-        self.flat.config(state='normal' if self.worker and self.managed and not self.stop.is_set() else 'disabled')
+        if not quick:self.flat.config(state='normal' if self.worker and self.managed and not self.stop.is_set() else 'disabled')
         total=sum(floats)
         known=len(floats)==len(self.managed) and bool(states)
-        self.total.config(text='浮盈亏  '+(f'{total:+.4f} U' if known else '—'),fg=(GREEN if total>=0 else RED) if known else MUTED)
+        self.total.config(text='预估盈亏  '+(f'{total:+.4f} U' if known else '—'),fg=(GREEN if total>=0 else RED) if known else MUTED)
+        self.when.config(text=(('推送' if streaming else '快照')+f' · {max(0,now-min(times)):.1f}s') if times and self.tab=='当前持仓' else '')
+        if quick:return
         profit,rate,count=pulse.summary([r for i,r in entries])
         self.stats.config(text='累计净盈亏  %s    ·    胜率 %s    ·    已结算 %d 笔    待核对 %d'%(
             f'{profit:+.4f} U' if count else '—',f'{rate:.1f}%' if rate is not None else '—',count,len(entries)-count))
-        self.when.config(text=('最早更新 '+stamp(min(times))[-8:]) if times and self.tab=='当前持仓' else '')
         key=tuple((i,r['tag'],r.get('net')) for i,r in entries)
         if key!=self.last_history:
             self.last_history=key
@@ -489,7 +533,7 @@ class App:
     def remember(self):
         values=dict(mode=self.mode.get(),margin=self.margin.current(),lev=self.lev.get(),
                     count=self.count.current(),kind=self.kind.current(),slots=self.slots.current(),
-                    only=self.only.get(),rule=vars(self.rule),early=self.early.get())
+                    only=self.only.get(),basis=self.basis.get(),rule=vars(self.rule),early=self.early.get())
         for key in ('target','daily','budget','losslimit'):
             text=getattr(self,key).get().strip()
             if text and (not text.isascii() or not all(c in '0123456789.eE+-' for c in text)):
@@ -518,12 +562,14 @@ class App:
             self.lev.set(v['lev'])
             self.only.set(bool(v.get('only')))
             self.early.set(v.get('early') is True)
+            if v.get('basis') in ('标记价','最新价'):self.basis.set(v['basis'])
             self.mode.set(v['mode'])
             logging.info('已恢复上次设置 · %s · 尚未启动',v['mode'])
         except (ValueError,KeyError,TypeError,OSError,tk.TclError):
             logging.warning('无法恢复设置，请检查参数后启动')
     def changed(self,*a):
         if self.tab=="K 线":self.chart.request()
+        self.snapshot=[]
         self.session=pulse.Session()
         self.preview=[]
         self.files=[]
@@ -562,7 +608,7 @@ class App:
         for v in self.metrics[:3]:v.set('—')
         def query():
             try:self.checkq.put((pulse.read_balances(mode,keys),None))
-            except Exception as e:self.checkq.put(([],str(e) if isinstance(e,(pulse.Halt,pulse.Reject)) else type(e).__name__))
+            except Exception as e:self.checkq.put(([],pulse.failure(e)))
             finally:keys.clear()
         threading.Thread(target=query,daemon=True).start()
     def demo(self):
@@ -600,12 +646,13 @@ class App:
         self.files=[]
         for v in self.metrics[:3]:v.set('—')
         for w,_ in self.settings:w.config(state='disabled')
+        self.snapshot=[]
         self.session=pulse.Session()
         self.session.notice=self.channel.emit
         def job():
             try:pulse.run(mode,keys,self.stop,cfg,lambda files:setattr(self,'files',files),self.session)
             except Exception as e:
-                msg=str(e) if isinstance(e,(pulse.Halt,pulse.Reject)) else type(e).__name__
+                msg=pulse.failure(e)
                 self.channel.emit('机器人运行中断，请在币安核查账户和保护单')
                 logging.error('运行已中断 %s。检查网络、账户、重复启动及持仓。',msg)
         self.stop.clear()
@@ -649,6 +696,7 @@ class App:
     def refresh(self):
         mode=MODES[self.mode.get()]
         states=self.states()
+        self.snapshot=states
         self.portfolio(states)
         if states:
             self.metrics[0].set('%.4f'%sum(s.get('wallet',s['balance']) for s in states))
@@ -690,6 +738,8 @@ class App:
             self.startbtn.config(state='normal')
             for w,state in self.settings:w.config(state=state)
         paused=self.pausefile.exists()
+        label='消息推送' if not self.channel.config else ('推送失败' if '失败' in self.channel.status else '含模拟 ✓' if self.channel.paper else '推送开 ✓')
+        if self.pushbtn.title!=label:self.pushbtn.config(text=label)
         self.pausebtn.config(text='恢复开仓' if paused else '暂停开仓')
         self.status.set('正在查询余额' if self.querying else '只读快照' if self.preview else '已停止' if not self.worker else '正在停止' if self.stop.is_set() else self.mode.get()+(' · 已暂停开仓' if paused else ' · 运行中'))
         try:self.refresh()
