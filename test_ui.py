@@ -11,6 +11,10 @@ class UITest(unittest.TestCase):
         win.update()
         ui.margin.current(1);ui.lev.set(126);ui.kind.current(1);ui.target.insert(0,'2');ui.count.current(1)
         assert ui.config()==pulse.Settings('CROSSED',0,'pct',2,0)
+        ui.accounts['live'].append(('SAMPLE_PRIVATE_KEY',b'SAMPLE_PRIVATE_SECRET'))
+        for w in [app.desktools.api(ui,'live'),app.desktools.hooks(ui),app.desktools.help_page(ui),app.desktools.help_page(ui,True)]:
+            win.update_idletasks()
+            w.destroy()
         ui.pause()
         assert ui.pausefile.exists()
         ui.pause()
@@ -76,7 +80,7 @@ class UITest(unittest.TestCase):
         ui.close()
         import json
         saved=json.loads((app.BASE/'preferences.json').read_text())
-        assert 'secret' not in saved and 'keys' not in saved
+        assert 'secret' not in saved and 'keys' not in saved and 'SAMPLE_PRIVATE' not in str(saved)
         win=tk.Tk()
         ui=app.App(win)
         win.update()

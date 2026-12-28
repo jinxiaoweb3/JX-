@@ -2,7 +2,7 @@
 from pathlib import Path
 import os,sys,json,re,urllib.request,urllib.error,urllib.parse,subprocess,zipfile,tempfile,shutil,threading
 NAME='JX 自动交易机器人'
-VERSION='3.6.1'
+VERSION='3.7.0'
 REPO='jinxiaoweb3/JX-'
 API='https://api.github.com/repos/'+REPO
 TAG=re.compile(r'v([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})')
@@ -45,6 +45,21 @@ def cli_candidates():
         seen.add(exe)
         if exe.is_file():yield exe
 
+def fingerprint(exe):
+    import hashlib
+    digest=hashlib.sha256()
+    with exe.open('rb') as f:
+        for chunk in iter(lambda:f.read(262144),b''):digest.update(chunk)
+    return digest.hexdigest()
+
+def remembered_cli(base):
+    try:
+        v=json.loads((base/'github-cli.json').read_text(encoding='utf8'))
+        exe=Path(v['path'])
+        if (exe.is_absolute() and not str(exe).startswith(chr(92)*2) and exe.name.lower()=='gh.exe'
+            and exe.is_file() and fingerprint(exe)==v['digest']):return exe
+    except (OSError,KeyError,ValueError,TypeError):pass
+
 def select_cli():
     from tkinter import messagebox,filedialog
     for exe in cli_candidates():
@@ -64,7 +79,7 @@ def check_login(cli):
         stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,stdin=subprocess.DEVNULL,
         timeout=30,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     if result.returncode:
-        raise ValueError('无法确认 GitHub 登录，请检查网络并在 CMD 中运行：\n"'+str(cli)+'" auth login --hostname github.com --web')
+        raise ValueError('无法确认 GitHub 登录，请检查网络。若未登录，在 PowerShell 运行：\n& "'+str(cli)+'" auth login --hostname github.com --web')
 
 def verify(path,tag,cli):
     version(tag)
@@ -99,6 +114,9 @@ def stage(base,tag,notify,cli=None):
     if target.exists():raise ValueError('有更新等待安装，请使用 Start.bat 重新启动')
     notify('检查登录')
     check_login(cli)
+    if cli:
+        try:(base/'github-cli.json').write_text(json.dumps(dict(path=str(cli),digest=fingerprint(cli))),encoding='utf8')
+        except OSError:pass
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         path=Path(tmp)/'JX-Windows.zip'
         url='https://github.com/'+REPO+'/releases/download/'+tag+'/JX-Windows.zip'
@@ -161,7 +179,7 @@ def install_ui(app,button):
         if app.worker or app.querying or app.closing:return
         if not messagebox.askyesno('发现新版本 '+tag,notes+'\n\n请确认所有账户空仓且无挂单。下载并验证新版？'):return
         if app.worker or app.querying or app.closing:return
-        cli=select_cli()
+        cli=remembered_cli(app.pausefile.parent) or select_cli()
         if not cli or app.worker or app.querying or app.closing:return
         app.installing=busy[0]=True
         app.startbtn.config(state='disabled')

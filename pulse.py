@@ -202,6 +202,18 @@ def append_record(st,record):
     history=st.setdefault('history',[])
     if not any(x['tag']==record['tag'] for x in history):history.append(record)
 
+def notify(m,kind,p=None,detail=''):
+    sink=getattr(m,'notice',None)
+    if sink is None:return
+    try:
+        mode={'paper':'模拟','demo':'测试网','live':'实盘'}[m.mode]
+        line=f'【{mode}】账户 {m.num:02d} · {kind}'
+        if p:
+            side='多' if p['d']==1 else '空'
+            line+=f"\n{p['symbol']} {side} · 数量 {p['q']} · 开仓均价 {p['entry']}"
+        sink(line+('\n'+detail if detail else ''))
+    except Exception:logging.warning('未能生成通知')
+
 def paper_close(m,p,mark,reason):
     fill=mark*(1-p['d']*.0005)
     change=float(p['q'])*(p['d']*(fill-p['entry'])-.0005*(fill+p['entry']))
@@ -211,6 +223,7 @@ def paper_close(m,p,mark,reason):
     settle(st,st['balance']+change)
     store_positions(st,remaining)
     save(m.file,st)
+    notify(m,reason+"平仓",p,f"平仓价 {fill:.8g} · 净盈亏 {change:+.4f} U")
 
 def manual(m,tag,expires):
     p=next((x for x in holdings(m.st) if x['tag']==tag),None)
@@ -252,6 +265,7 @@ class Scanner:
         self.times=deque()
         self.lock=threading.Lock()
         self.stop=threading.Event()
+        self.early=False
         self.rule=strat.Rule()
         self.ranks={}
         self.short={}
@@ -310,6 +324,13 @@ class Scanner:
             except Exception:pass
         if not self.ranks and self.rule.style:
             logging.warning('24h 榜单无有效数据，本轮信号停用')
+    def publish_early(self,end,done,good,choices):
+        if not choices or done<32 or good*10<done*9:return False
+        if self.stop.is_set() or self.failed or not 0<=self.api.now()-end<55000:return False
+        self.result=(end,sorted(choices,key=lambda x:-x[0]['score']))
+        self.wake.set()
+        logging.info('边扫边选 · 已检查 %d 个可交易合约，有效 %d，提交 %d 个候选，继续扫描',done,good,len(choices))
+        return True
     def cycle(self,end):
         jobs=[]
         if self.stop.is_set(): return
@@ -319,6 +340,12 @@ class Scanner:
             for g,future in markets.items():
                 jobs.extend((g,s,m,end) for s,m in universe(future.result()).items())
             self.refresh_board(jobs,quotes)
+        if self.early:
+            def priority(job):
+                g,s,m,t=job
+                rank,pct=self.ranks.get(s,(0,0))
+                return (not eligible(g,m),abs(rank) if rank else 100000,-abs(pct))
+            jobs.sort(key=priority)
         if getattr(self,'streaming',False):
             self.feed.subscribe({s for g,s,m,t in jobs})
         if not self.cache:logging.info("正在扫描 %d 个合约，首次加载需要几分钟",len(jobs))
@@ -329,8 +356,18 @@ class Scanner:
             if session:session.progress=(0,len(jobs),start,0)
             tasks={workers.submit(self.inspect,job):i for i,job in enumerate(jobs)}
             rows=[None]*len(jobs)
+            choices=[]
+            done=good=0
+            published=False
             for count,f in enumerate(as_completed(tasks),1):
-                rows[tasks[f]]=f.result()
+                index=tasks[f]
+                row=rows[index]=f.result()
+                if self.early and not published and row['eligible']:
+                    done+=1
+                    if row['status']=='ok':
+                        good+=1
+                        if row.get('side'):choices.append((row,jobs[index][2]))
+                    published=self.publish_early(end,done,good,choices)
                 if session:session.progress=(count,len(jobs),start,time.monotonic()-start)
         if not rows: raise ValueError('empty market')
         keys=list(dict.fromkeys(k for r in rows for k in r))
@@ -347,10 +384,13 @@ class Scanner:
         ok=sum(r['status']=='ok' for r in rows)
         logging.info('全市场 %d | 已算 %d | 推送 %d | 异常 %d | 信号 %d | 收盘后 %.2fs',
                      len(rows),ok,sum(r.get("source")=="WS" for r in rows),len(rows)-ok,len(picks),(self.api.now()-end)/1000)
+        if published:
+            if ok<len(rows)*.90:logging.warning('全轮覆盖低于 90%%，早期候选可能已成交，请检查仓位')
+            return
         if ok<len(rows)*.90:
             logging.warning('未开仓 · 有效数据不足 90%%（%d/%d），检查网络或合约休市情况',ok,len(rows))
             picks=[]
-        elif self.api.mode=='paper' and not self.rule.style and self.api.now()-end>=55000:
+        elif self.api.mode=='paper' and not self.early and not self.rule.style and self.api.now()-end>=55000:
             end,picks=self.recheck(rows,jobs)
         if not picks and ok>=len(rows)*.90:logging.info('未开仓 · 暂无符合所选策略的合约')
         self.result=(end,picks)
@@ -486,6 +526,7 @@ def emergency(api,p):
         api.auth('order','POST',**params(p,True),type='MARKET',
                  quantity=format(abs(D(row['positionAmt'])),'f'),newOrderRespType='RESULT',
                  newClientOrderId=p['tag']+'exit')
+        notify(api,'已请求紧急平仓，请核对成交及剩余挂单',p)
         logging.warning('已请求紧急平仓，请核对成交及剩余挂单')
     raise Halt('交易状态异常，禁止再入场。立即在币安检查持仓、成交和条件单')
 
@@ -568,6 +609,8 @@ def monitor(api,st):
         store_positions(st,remaining)
         st.update(wallet=balance,free=free,updated=time.time())
         save(api.file,st)
+        for item in closed:
+            notify(api,'手动平仓' if item.get('exit_id') else '已平仓',item,'成交明细请在币安核对')
     save(api.file,st)
     if failures:raise Halt('请核查仓位和保护单 '+','.join(failures))
 
@@ -583,6 +626,7 @@ class Settings:
     budget:float=.25
     day_limit:float=1.
     rule:strat.Rule=strat.Rule()
+    early:bool=False
     def __post_init__(self):
         if type(self.slots)!=int or not 1<=self.slots<=10:raise ValueError('持仓上限应为 1 至 10')
         if not (0<self.budget<=self.day_limit and math.isfinite(self.day_limit)):raise ValueError('需满足 0 < 单笔风险 ≤ 每日亏损预算')
@@ -650,6 +694,8 @@ def send(m,p):
     if m.mode!='paper':enter(m,p,True)
     else:p['phase']='paper'
     save(m.file,m.st)
+    if p.get('phase') in ('protected','paper'):
+        notify(m,'开仓',p,f"止盈 {p['tp']} · 止损 {p['sl']}")
     if m.mode!='paper':
         b,free=m.balance()
         m.st.update(balance=b,wallet=b,free=free,updated=time.time())
@@ -666,6 +712,7 @@ def execute(pool,team,proto,cfg,cancel):
         return
     if not batch(pool,team,lambda m:send(m,orders[m])):
         (ROOT/'PAUSE').touch()
+        notify(team[0],'全组暂停 · 可能部分成交，请逐户核查持仓及保护单')
         logging.error('可能部分成交，已暂停全部新开仓。必须逐户核对，未自动回滚。')
 
 def check(m):
@@ -681,6 +728,7 @@ def run(mode,keys=None,stop=None,cfg=None,report=None,session=None):
         for i,k in enumerate(keys,1):
             m=API(mode,k)
             m.num=i
+            m.notice=getattr(session,'notice',None)
             m.sync()
             if mode=='paper':b,alias=LIMIT,'paper'+str(i)
             else:
@@ -707,6 +755,7 @@ def run(mode,keys=None,stop=None,cfg=None,report=None,session=None):
         if report:report([m.file for m in team])
         scanner=Scanner(team[0])
         scanner.rule=(cfg or Settings()).rule
+        scanner.early=bool(cfg and cfg.early)
         logging.info('本次策略 · %s',strat.NAMES[scanner.rule.style])
         scanner.session=session or Session()
         prices=threading.Thread(target=scanner.session.prices_loop,args=(team[0],scanner.stop),daemon=True)
@@ -750,7 +799,9 @@ def drive(team,pool,scanner,stop,cfg):
             refresh_at=time.monotonic()+30
         active=[m for m in team if holdings(m.st)]
         if active and time.monotonic()>=next_watch:
-            if not batch(pool,active,check):pause.touch()
+            if not batch(pool,active,check):
+                if not pause.exists():notify(team[0],'全组暂停 · 持仓管理异常，请立即核查')
+                pause.touch()
             next_watch=time.monotonic()+4
             sync_trades=min(sync_trades,time.monotonic()+2) if any(m.st.get("history") and m.st["history"][-1]["net"] is None for m in active) else sync_trades
         if scanner.failed and active:

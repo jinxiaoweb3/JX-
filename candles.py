@@ -1,3 +1,4 @@
+from desktools import paint
 """Read-only Tk candlestick view. No trading client or credentials."""
 import tkinter as tk
 from tkinter import ttk
@@ -40,12 +41,12 @@ class Chart:
         box.bind('<<ComboboxSelected>>',lambda _:self.request())
         self.period=tk.StringVar(value='1m')
         for p in ('查看','1m','5m','15m'):
-            opts=dict(text=p,font=(font,9,'bold'),bg='#273953',fg=ink,bd=0,padx=10,pady=3,
-                      activebackground='#385776',activeforeground=ink,cursor='hand2',command=self.request)
+            opts=dict(text=p,font=(font,9,'bold'),bg=paint('#273953'),fg=ink,bd=0,padx=10,pady=3,
+                      activebackground=paint('#385776'),activeforeground=ink,cursor='hand2',command=self.request)
             if p=='查看':b=tk.Button(line,**opts)
-            else:b=tk.Radiobutton(line,variable=self.period,value=p,indicatoron=False,selectcolor='#08775c',**opts)
+            else:b=tk.Radiobutton(line,variable=self.period,value=p,indicatoron=False,selectcolor=paint('#08775c'),**opts)
             b.pack(side='left',padx=2)
-        for t,col in [('EMA 9','#f5bf65'),('EMA 21','#aa9aff')]:
+        for t,col in [('EMA 9',paint('#f5bf65')),('EMA 21',paint('#aa9aff'))]:
             tk.Label(line,text=t,bg=card,fg=col,font=self.font).pack(side='left',padx=6)
         self.status=tk.StringVar()
         tk.Label(line,textvariable=self.status,font=self.font,fg=muted,bg=card).pack(side='right')
@@ -158,7 +159,7 @@ class Chart:
         for i in range(5 if h>180 else 3):
             a=i/(4 if h>180 else 2)
             v=hi-span*a
-            c.create_line(0,y(v),w,y(v),fill='#29394e')
+            c.create_line(0,y(v),w,y(v),fill=paint('#29394e'))
             c.create_text(w+6,y(v),anchor='w',text='%.8g'%v,font=self.font,fill=self.muted)
         for i,r in enumerate(self.rows):
             t,o,high,low,close,v,_=r
@@ -168,16 +169,16 @@ class Chart:
             c.create_line(x,y(high),x,y(low),fill=col)
             d=max(1,step*.32)
             c.create_rectangle(x-d,min(y(close),y(o)),x+d,max(y(close),y(o))+1,fill=col,outline='')
-            c.create_rectangle(x-d,bottom,x+d,bottom-v/vol*(bottom-base-4),fill='#28695f' if close>=o else '#804353',outline='')
+            c.create_rectangle(x-d,bottom,x+d,bottom-v/vol*(bottom-base-4),fill=paint('#28695f') if close>=o else paint('#804353'),outline='')
             if i%max(1,len(self.rows)//8)==0 and x<w-20:
                 c.create_text(max(23,x),h-9,text=time.strftime('%H:%M',time.localtime(t/1000)),font=self.font,fill=self.muted)
         if len(self.rows)>1:
-            for n,col in [(9,'#f5bf65'),(21,'#aa9aff')]:
+            for n,col in [(9,paint('#f5bf65')),(21,paint('#aa9aff'))]:
                 c.create_line(*[(x,y(p)) for x,p in zip(self.points,average(self.rows,n))],fill=col,width=1.4)
         c.create_line(0,y(close),w,y(close),fill=self.muted,dash=(3,5))
         col=self.up if close>=o else self.down
         c.create_rectangle(w,y(close)-10,w+96,y(close)+10,fill=col,outline='')
-        c.create_text(w+5,y(close),anchor='w',text='%.8g'%close,font=self.font,fill='#0c131f')
+        c.create_text(w+5,y(close),anchor='w',text='%.8g'%close,font=self.font,fill=paint('#0c131f'))
         self.hover()
 
     def hover(self,event=None):
@@ -189,7 +190,7 @@ class Chart:
             i=min(range(len(self.points)),key=lambda i:abs(self.points[i]-event.x))
             x=self.points[i]
             for coords in [(x,24,x,c.winfo_height()-20),(0,event.y,c.winfo_width()-96,event.y)]:
-                c.create_line(*coords,fill='#8299af',dash=(3,4),tags='hover')
+                c.create_line(*coords,fill=paint('#8299af'),dash=(3,4),tags='hover')
         t,o,h,l,p,v,_=self.rows[i]
         msg='%s   %s   开 %.8g    高 %.8g    低 %.8g    收 %.8g    量 %.6g'%(self.key[0],time.strftime('%m-%d %H:%M',time.localtime(t/1000)),o,h,l,p,v)
         c.create_text(1,12,text=msg,fill=self.up if p>=o else self.down,anchor='w',font=self.font,tags='hover')

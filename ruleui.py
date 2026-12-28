@@ -1,3 +1,4 @@
+from desktools import paint
 import tkinter as tk
 from tkinter import ttk,messagebox
 import strategies as st
@@ -17,7 +18,7 @@ def edit(ui,bg,card,text,green,muted,font):
     desc=tk.StringVar()
     for i,name in enumerate(st.NAMES):
         tk.Radiobutton(line,variable=style,value=i,text=name,indicatoron=0,bd=0,bg=card,fg=text,
-            activebackground='#385776',activeforeground=text,selectcolor='#08775c',
+            activebackground=paint('#385776'),activeforeground=text,selectcolor=paint('#08775c'),
             font=(font,10,'bold'),padx=12,pady=7,command=lambda:populate(st.PRESETS[style.get()])).pack(side='left',padx=3)
     tk.Label(w,textvariable=desc,wraplength=480,justify='left',fg=green,bg=bg,font=(font,10)).pack(anchor='w',pady=(0,12))
     grid=tk.Frame(w,bg=card,padx=16,pady=12)
