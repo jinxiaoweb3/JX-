@@ -15,7 +15,7 @@ jobs:
   prepare:
     if: >-
       github.repository == 'jinxiaoweb3/JX-' && github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' && github.event.before == '615779f0daa7491659959bdbc799a148acb8e009' &&
+      github.ref == 'refs/heads/main' && github.event.before == '2aaf770d93f19c82984de3c4f34c489bee9da99a' &&
       github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     permissions:
@@ -26,14 +26,51 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/v3.13.0 -f sha="$GITHUB_SHA"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/v3.14.0 -f sha="$GITHUB_SHA"
           sleep 5
-          gh workflow run jx-release.yml --repo "$GITHUB_REPOSITORY" --ref v3.13.0 -f origin="$GITHUB_RUN_ID"
-  package:
+          gh workflow run jx-release.yml --repo "$GITHUB_REPOSITORY" --ref v3.14.0 -f origin="$GITHUB_RUN_ID"
+  android:
     if: >-
       github.repository == 'jinxiaoweb3/JX-' && github.ref_type == 'tag' &&
       ((github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) ||
-       (github.event_name == 'workflow_dispatch' && github.ref_name == 'v3.13.0' &&
+       (github.event_name == 'workflow_dispatch' && github.ref_name == 'v3.14.0' &&
+        github.actor == 'github-actions[bot]' && github.triggering_actor == github.actor))
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build Android paper demo
+        run: |
+          node test_mobile.js
+          cd mobile
+          npm install --no-audit --no-fund
+          npm run android
+          cd android
+          bash gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../../JX-Android-test.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify ../../JX-Android-test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-test
+          path: JX-Android-test.apk
+          if-no-files-found: error
+  package:
+    needs: android
+    if: >-
+      !cancelled() && github.repository == 'jinxiaoweb3/JX-' && github.ref_type == 'tag' &&
+      ((github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) ||
+       (github.event_name == 'workflow_dispatch' && github.ref_name == 'v3.14.0' &&
         github.actor == 'github-actions[bot]' && github.triggering_actor == github.actor))
     timeout-minutes: 15
     env:
@@ -103,8 +140,14 @@ jobs:
             Start-Sleep -Seconds 5
           }
           exit 1
+      - uses: actions/download-artifact@v4
+        if: needs.android.result == 'success'
+        with:
+          name: android-test
       - name: Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$env:RELEASE_TAG" JX-Windows.zip JX-Mobile.html --verify-tag --title "JX 自动交易机器人 $env:RELEASE_TAG" --notes-file CHANGELOG.md
+          $assets = @("JX-Windows.zip", "JX-Mobile.html")
+          if (Test-Path JX-Android-test.apk) { $assets += "JX-Android-test.apk" }
+          gh release create "$env:RELEASE_TAG" @assets --verify-tag --title "JX 自动交易机器人 $env:RELEASE_TAG" --notes-file CHANGELOG.md

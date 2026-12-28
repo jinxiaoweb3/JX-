@@ -1,0 +1,17 @@
+{
+ "name":"jx-paper-mobile",
+ "version":"3.14.0",
+ "private":true,
+ "scripts":{
+    "assets":"node prepare.cjs",
+    "android":"npm run assets && cap add android && cap sync android",
+    "ios":"npm run assets && cap add ios --packagemanager SPM && cap sync ios",
+    "refresh":"npm run assets && cap sync"
+ },
+ "dependencies":{
+    "@capacitor/core":"7.4.3",
+    "@capacitor/android":"7.4.3",
+    "@capacitor/ios":"7.4.3"
+ },
+ "devDependencies":{"@capacitor/cli":"7.4.3"}
+}

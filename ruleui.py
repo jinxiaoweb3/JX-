@@ -52,6 +52,9 @@ def edit(ui,bg,card,text,green,muted,font):
             entry.insert(0,getattr(rule,k))
             if ((k in ('top','minimum') and not rule.style) or (k=='lookback' and rule.style in (2,5))
                 or (k=='extreme' and rule.style!=3)):entry.config(state='disabled')
+    ai=tk.BooleanVar(value=ui.ai.get())
+    tk.Checkbutton(w,text='AI 确认开单 · 仅本地模拟，验证优于基准且同向评分 ≥ 55',variable=ai,
+        bg=bg,fg=text,selectcolor=card,activebackground=bg,activeforeground=text,font=(font,10)).pack(anchor='w')
     def save():
         try:
             data={k:(int if k in ('top','lookback','extreme') else float)(e.get()) for k,e in list(fields.items())[1:]}
@@ -60,8 +63,9 @@ def edit(ui,bg,card,text,green,muted,font):
             messagebox.showerror('参数错误','名次、根数和 RSI 请填整数。增仓突破和快讯共振要求 OI 最小增幅大于 0。',parent=w)
             return
         if ui.worker or ui.installing:return
+        ui.ai.set(ai.get())
         ui.rule=rule
-        ui.rulebtn.config(text=st.NAMES[rule.style])
+        ui.rulebtn.config(text=('AI · ' if ai.get() else '')+st.NAMES[rule.style])
         w.destroy()
     populate(ui.rule)
     tk.Label(w,text='OI 使用币安主网数据。启用的外部数据不可用时不新开仓。',bg=bg,fg=muted,font=(font,9)).pack(anchor='w',pady=12)

@@ -135,6 +135,7 @@ class App:
         self.accounts={'demo':[],'live':[]}
         self.sources={}
         self.channel=alerts.Channel()
+        self.ai=tk.BooleanVar(value=False)
         self.early=tk.BooleanVar(value=False)
         self.basis=tk.StringVar(value='标记价')
         self.snapshot=[]
@@ -143,7 +144,7 @@ class App:
             icon=Path(sys.executable if getattr(sys,'frozen',False) else __file__).parent/'JX.ico'
             try:root.iconbitmap(default=str(icon));root.iconbitmap(str(icon))
             except tk.TclError:pass
-        root.title('JX 自动交易机器人 V3.13.0   |   币安合约全市场扫描')
+        root.title('JX 自动交易机器人 V3.14.0   |   币安合约全市场扫描')
         root.configure(bg=BG)
         root.geometry('1160x800')
         root.minsize(995,680)
@@ -174,6 +175,9 @@ class App:
         self.preview=[]
         self.querying=False
         self.checkq=queue.Queue()
+        self.api_status=None
+        self.pending_balance=False
+        self.balance_rev=0
         def btn(parent,title,cmd,bg=paint('#26374d'),fg=TEXT):
             b=Pill(parent,title,cmd,bg,fg)
             b.pack(side='left',padx=(0,8))
@@ -185,7 +189,7 @@ class App:
         roundrect(logo,39,39,13,GREEN)
         logo.create_line(5,21,12,21,16,10,22,29,26,17,29,21,34,21,width=3,fill=BG,joinstyle='round')
         tk.Label(top,text='JX 自动交易机器人',bg=BG,fg=TEXT,font=(FONT,18,'bold')).pack(side='left')
-        tk.Label(top,text='  V3.13.0   ',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
+        tk.Label(top,text='  V3.14.0   ',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
         desktools.btn(top,'添加 API',lambda:desktools.api(self,MODES[self.mode.get()]))
         self.pushbtn=desktools.btn(top,'消息推送',lambda:desktools.hooks(self))
         desktools.btn(top,'更新教程',lambda:desktools.help_page(self))
@@ -547,7 +551,7 @@ class App:
     def remember(self):
         values=dict(mode=self.mode.get(),margin=self.margin.current(),lev=self.lev.get(),
                     count=self.count.current(),kind=self.kind.current(),slots=self.slots.current(),
-                    exit_minutes=self.config().exit_minutes,only=self.only.get(),basis=self.basis.get(),rule=vars(self.rule),early=self.early.get())
+                    exit_minutes=self.config().exit_minutes,only=self.only.get(),basis=self.basis.get(),rule=vars(self.rule),early=self.early.get(),ai=self.ai.get())
         for key in ('target','daily','budget','losslimit','fixed'):
             text=getattr(self,key).get().strip()
             if text and (not text.isascii() or not all(c in '0123456789.eE+-' for c in text)):
@@ -578,6 +582,8 @@ class App:
             self.exitbox.current((0,15,30,60,120).index(v.get('exit_minutes',0)))
             self.only.set(bool(v.get('only')))
             self.early.set(v.get('early') is True)
+            self.ai.set(v.get('ai') is True)
+            if self.ai.get():self.rulebtn.config(text='AI · '+strategies.NAMES[self.rule.style])
             if v.get('basis') in ('标记价','最新价'):self.basis.set(v['basis'])
             self.mode.set(v['mode'])
             logging.info('已恢复上次设置 · %s · 尚未启动',v['mode'])
@@ -596,7 +602,7 @@ class App:
         for v in self.metrics:v.set('—')
         if self.mode.get()=='本地模拟':
             self.metrics[1].set('模拟账户')
-            self.metrics[0].set('启动后同步')
+            self.metrics[0].set('%.4f'%(pulse.LIMIT*int(self.count.get())))
             paths=[BASE/('paper_'+pulse.hashlib.sha256(('paper'+str(i)).encode()).hexdigest()[:20]+'.json') for i in range(1,int(self.count.get())+1)]
             if all(x.exists() for x in paths):self.files=paths
         self.note.set('尚未扫描   ·   '+self.mode.get())
@@ -607,27 +613,37 @@ class App:
         if fixed and not float(fixed)>0:raise ValueError('每仓保证金须大于零，留空自动')
         return pulse.Settings(['ISOLATED','CROSSED'][self.margin.current()],self.lev.get()%126,
              ['auto','pct','usdt'][self.kind.current()],float(self.target.get().strip() or 0) if self.kind.current() else 0,
-             float(self.daily.get().strip() or 0),int(self.slots.get()),float(self.budget.get()),float(self.losslimit.get()),self.rule,self.early.get(),(0,15,30,60,120)[self.exitbox.current()],float(fixed or 0))
-    def inquiry(self):
+             float(self.daily.get().strip() or 0),int(self.slots.get()),float(self.budget.get()),float(self.losslimit.get()),self.rule,self.early.get(),(0,15,30,60,120)[self.exitbox.current()],float(fixed or 0),ai=self.ai.get())
+    def auto_balance(self,mode):
+        self.balance_rev+=1
+        self.files=[];self.preview=[]
+        for v in self.metrics[:3]:v.set('—')
+        self.pending_balance=bool(self.accounts[mode])
+        if self.api_status is not None and self.api_status.winfo_exists():
+            self.api_status.config(text='正在核对账户及余额…' if self.pending_balance else '已清空本组')
+        if self.pending_balance and not self.querying:self.inquiry(True)
+    def inquiry(self,partial=False):
         if self.worker or self.querying or self.installing:return
         mode=MODES[self.mode.get()]
         if mode=='paper':
             messagebox.showinfo('本地模拟','本地模拟不连接私人账户。切换到币安测试网或真实交易后，点只查余额。')
             return
         keys=list(self.accounts[mode])
-        if len(keys)!=int(self.count.get()):
+        if not partial and len(keys)!=int(self.count.get()):
             desktools.api(self,mode)
             return
         self.files=[]
         self.preview=[]
+        self.pending_balance=False
+        rev=self.balance_rev
         self.querying=True
         self.box.config(state='disabled')
         self.startbtn.config(state='disabled')
         self.count.config(state='disabled')
         for v in self.metrics[:3]:v.set('—')
         def query():
-            try:self.checkq.put((pulse.read_balances(mode,keys),None))
-            except Exception as e:self.checkq.put(([],pulse.failure(e)))
+            try:self.checkq.put((rev,pulse.read_balances(mode,keys),None))
+            except Exception as e:self.checkq.put((rev,[],pulse.failure(e)))
             finally:keys.clear()
         threading.Thread(target=query,daemon=True).start()
     def demo(self):
@@ -643,7 +659,10 @@ class App:
             out.append("账户 %02d   余额 %.4f U    当日 %+.4f U    %s"%(i,s['balance'],s['balance']-s['start'],info))
         messagebox.showinfo('账户快照 · 已结算盈亏','\n'.join(out) or '请先启动并等待账户同步')
     def states(self):
-        return [json.loads(f.read_text()) for f in self.files if f.exists()]
+        states=[json.loads(f.read_text()) for f in self.files if f.exists()]
+        if self.mode.get()=='本地模拟':
+            for st in states:pulse.paper_capital(st)
+        return states
     def start(self):
         if self.worker or self.querying or self.installing:return
         self.preview=[]
@@ -651,6 +670,9 @@ class App:
         try: cfg=self.config()
         except ValueError as exc:
             messagebox.showerror('检查风险与止盈参数','请输入有效数字。'+str(exc));return
+        if cfg.ai and mode!='paper':
+            messagebox.showerror('AI 仅供模拟','请切换到本地模拟，或在策略窗口关闭 AI 确认。')
+            return
         if cfg.rule.news and not any(k in self.sources for k in ('AiCoin','律动')):
             messagebox.showerror('快讯未授权','请先在「数据源」配置 AiCoin 或律动，或关闭快讯过滤。')
             return
@@ -749,13 +771,21 @@ class App:
                 self.root.focus_force()
             except OSError:pass
         if not self.checkq.empty():
-            self.preview,error=self.checkq.get()
+            rev,results,error=self.checkq.get()
             self.querying=False
             self.box.config(state='readonly')
             self.count.config(state='readonly')
             self.startbtn.config(state='normal')
-            if error:logging.error('查询失败 %s，检查权限、网络、时间与 IP',error)
+            if rev!=self.balance_rev:
+                if self.pending_balance:self.inquiry(True)
+            elif error:
+                logging.error('查询失败 %s，检查权限、网络、时间与 IP',error)
+                if self.api_status is not None and self.api_status.winfo_exists():
+                    self.api_status.config(text=f'查询失败 {error} · 核对权限、时间、IP 后重试')
             else:
+                self.preview=results
+                if self.api_status is not None and self.api_status.winfo_exists():
+                    self.api_status.config(text=f'已核对 {len(results)} 户 · 末户钱包 {results[-1][0]:.4f} U · 可用 {results[-1][1]:.4f} U')
                 for i in (0,1):self.metrics[i].set('%.4f'%sum(v[i] for v in self.preview))
                 logging.info('余额查询完成 · 仅为本次快照，未启动交易')
 

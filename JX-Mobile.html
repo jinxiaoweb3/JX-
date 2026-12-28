@@ -29,13 +29,13 @@ a{color:var(--mint)}[hidden]{display:none!important}.warn{color:#ffcb86}#pair{fo
 body{font-size:16px}input,select{font-size:16px}#health{font-size:13px;margin-right:5px;line-height:1.55}#lookup{margin-top:9px}.hint{line-height:1.55}#note{overflow-wrap:anywhere}#boot{padding:12px}#boot[hidden]{display:none}
 </style></head>
 <body><main>
-<header><div class="row"><div class="mark">JX</div><div><h1>JX 自动交易机器人</h1><small>移动版 · v3.13.0</small></div></div><span class="tag" id="badge">本地模拟</span></header>
+<header><div class="row"><div class="mark">JX</div><div><h1>JX 自动交易机器人</h1><small>移动版 · v3.14.0</small></div></div><span class="tag" id="badge">本地模拟</span></header>
 <div id="boot" class="hint">若一直停留在这里，请用 Safari 或 Chrome 打开 HTTPS 版，文件预览可能不执行脚本。</div>
 <div id="note" role="status"></div>
 <div data-view="交易">
 <section class="money">
 <div class="spread"><span class="muted">模拟权益 · USDT</span><button id="auto" class="tag">启动自动模拟</button></div>
-<div id="balance" class="amount">50.0000</div>
+<div id="balance" class="amount">10000.0000</div>
 <div class="spread"><span>浮盈亏 <b id="float">—</b></span><span>累计已结算 <b id="profit">0.0000</b></span></div>
 </section>
 <section>
@@ -61,7 +61,10 @@ body{font-size:16px}input,select{font-size:16px}#health{font-size:13px;margin-ri
 <div class="grid"><label>单仓保证金 U<input type="number" min="0.1" step="0.1" id="margin"></label><label>模拟杠杆 1–125×<input type="number" min="1" max="125" id="lev"></label><label>止盈涨跌幅 %<input type="number" step=".1" id="tp"></label><label>止损涨跌幅 %<input type="number" step=".1" id="sl"></label></div>
 <label>反转离场 · 持仓满指定时间后检查<select id="hold"><option value="0">关闭</option><option value="15">15 分钟</option><option value="30">30 分钟</option><option value="60">60 分钟</option><option value="120">120 分钟</option></select></label>
 <p class="hint">在线按币安档位取低值，止损百分比 × 实际杠杆必须小于 100。离线演练仅用合成行情和演示档位。模拟不计算强平和实际资金费。反转离场仅前台运行。</p>
-<p id="tierState" class="hint">等待逐币档位</p>
+<button class="wide" id="fetchTier">重新获取币安档位</button>
+<button class="wide" id="oneX">缺档位时用 1× 模拟 · 关</button>
+<p class="hint">仅在查不到该合约档位时生效。使用实时行情，1× 是练习设定，不代表交易所实际上限。有效档位恢复后，新仓将重新使用设定的杠杆上限。</p>
+<p id="tierState"  class="hint">等待逐币档位</p>
 <button id="importTiers" class="wide">导入电脑导出的档位 JSON</button><input hidden id="tierFile" type="file" accept=".json">
 <button class="primary wide" id="save">应用到下次开仓</button><p id="scan" class="gap hint">自动模拟未启动</p></section>
 <section><h2>使用范围</h2><p class="hint">移动轻量版独立模拟，和电脑账户不互通。用最新成交价估算盈亏，开平各估算 0.05% 手续费。不模拟资金费、滑点或强平。交易页的手动开仓仅作用于选中的合约。断网、锁屏或关闭页面期间不会执行模拟止盈止损。模拟结果不代表实盘收益。</p></section></div>
@@ -70,7 +73,7 @@ body{font-size:16px}input,select{font-size:16px}#health{font-size:13px;margin-ri
 <section><h2>备份与更新</h2><p class="hint" id="storage">模拟数据保存在本机浏览器。更新或更换浏览器前请先导出备份。</p>
 <div class="row grow gap"><button id="backup">导出备份</button><button id="restore">导入备份</button></div><input type="file" id="file" hidden accept=".json,application/json">
 <button id="check" class="wide primary">检查更新</button>
-<p class="hint gap" id="version">当前版本 3.13.0</p>
+<p class="hint gap" id="version">当前版本 3.14.0</p>
 <a id="download" href="https://github.com/jinxiaoweb3/JX-/releases/latest" target="_blank" rel="noopener">打开 GitHub 发布页</a></section>
 <section><h2>行情来源</h2><p class="hint">默认使用币安公开行情。若网络不通，可切换到独立演练账户体验功能。两种模式的模拟记录分开保存。</p><button id="offline" class="wide gap">切换到离线演练</button>
 <p class="hint">不需要密钥，不连接私人账户。请勿在网页输入 API 密钥。市场有风险，工具不提供投资建议。</p></section>
@@ -87,13 +90,15 @@ const api='https://fapi.binance.com/fapi/v1/', repo='jinxiaoweb3/JX-', nameOK=x=
 const rules=['涨榜做多、跌榜做空。5m 和 15m 均线同向，1m 量比 ≥1.6，突破前 8 根。','顺 5m 和 15m 趋势，1m 收盘重穿 EMA9，量比 ≥1.1。','逆榜方向，5m 趋势确认，1m RSI14 从 30/70 极值区返回，量比 ≥1.5，突破前 2 根。','顺 5m 趋势突破前 3 根，5m OI 增长至少 0.3%。仅在线。','顺 5m、15m 趋势穿回 20 根滚动量价均价。','前 8 根区间不超过 1.2%，顺 5m 趋势放量突破。'];
 let pair='BTCUSDT',period='1m',market=[],bars=[],socket,gen=0,chartGen=0,feedGen=0,auto=false,runId=0,scanning=false,offline=false,prices=new Map(),nextScan=0,marketAt=0,limit=30,category=0,msgTimer,clock=0,retryAt=0;
 function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(msgTimer);msgTimer=setTimeout(()=>$('toast').hidden=true,3300)}
-function fresh(){return {wallet:50,pos:null,history:[],wins:0,total:0,cfg:{margin:2,lev:3,tp:2,sl:1,strategy:0},cool:0}}
+function fresh(){return {capital:10000,wallet:10000,pos:null,history:[],wins:0,total:0,cfg:{margin:2,lev:3,tp:2,sl:1,strategy:0},cool:0}}
 function validCfg(c){return c&&Number.isInteger(c.strategy)&&c.strategy>=0&&c.strategy<=5&&Number.isInteger(c.lev)&&c.lev>=1&&c.lev<=125&&[c.tp,c.sl,c.margin].every(Number.isFinite)&&c.margin>=.1&&c.margin<=50&&c.tp>=.1&&c.tp<=50&&c.sl>=.1&&c.sl<=20}
 function checked(x){
  if(!x||!validCfg(x.cfg)||!Number.isFinite(x.wallet)||!Number.isFinite(x.cool)||!Number.isInteger(x.total)||!Number.isInteger(x.wins)||!Array.isArray(x.history)||x.history.length>300)throw Error();
  for(let t of x.history)if(!nameOK(t.s)||![1,-1].includes(t.d)||![t.net,t.exit,t.time].every(Number.isFinite))throw Error();
  let p=x.pos;if(p&&(!nameOK(p.s)||![1,-1].includes(p.d)||![p.entry,p.qty,p.tp,p.sl,p.margin,p.fee].every(v=>Number.isFinite(v)&&v>0)))throw Error();
  if(x.history.length&&Math.abs(x.cool-x.history[0].time-900000)<1000)x.cool=x.history[0].time+60000;
+ if(x.capital==null){x.wallet+=9950;x.capital=10000}
+ if(x.capital!==10000)throw Error();
  return x
 }
 const key=()=>offline?'jxPractice39':'jxPhone39';
@@ -132,14 +137,14 @@ function render(){
  let v=quote(pair),p=state.pos,m=p&&quote(p.s),pnl=p&&m?(m-p.entry)*p.d*p.qty:0;
  $('price').textContent=v?px(v):'—';$('balance').textContent=p&&!m?'—':fmt(state.wallet+pnl);
  $('float').textContent=p&&m?signed(pnl):'—';color($('float'),pnl);
- $('profit').textContent=signed(state.wallet-50+(p?.fee||0));color($('profit'),state.wallet-50+(p?.fee||0));
+ $('profit').textContent=signed(state.wallet-state.capital+(p?.fee||0));color($('profit'),state.wallet-state.capital+(p?.fee||0));
  $('long').disabled=$('short').disabled=!!p||!v;$('close').hidden=!p;$('close').disabled=!m;
  $('source').textContent=offline?'演练 · 合成价格':v?'最近报价 · '+new Date(prices.get(pair).at).toLocaleTimeString():'等待新报价';
- let lev=tier(pair,state.cfg),active=activeTiers();
- $('limitInfo').textContent=pair+' · '+(lev?(offline?'演示 ':'拟用 ')+lev+'×':'档位未知，暂停开仓');
- $('tierState').textContent=offline?'演练上限 10×':active?((active===imported?'导入':'网页')+'档位 · '+new Date(active.time).toLocaleTimeString()):'档位不可用，可从电脑「数据源」导出后导入。';
+ let lev=tier(pair,state.cfg),active=activeTiers(pair);
+ $('limitInfo').textContent=pair+' · '+(lev?(offline?'演示 ':!active?'练习档位 ':'拟用 ')+lev+'×':active?'档位或金额不匹配':'缺档位，点策略 → 1× 模拟');
+ $('tierState').textContent=offline?'演练上限 10×':active?((active===imported?'导入':'网页')+'档位 · '+new Date(active.time).toLocaleTimeString()):(tierBusy?'正在获取…':tierError+' · '+pair+' 无档位，可导入或开启 1× 模拟。');
  let pos=$('position');if(!p){pos.textContent='暂无持仓';return}
- pos.textContent=p.s+' · '+(p.d===1?'多':'空')+' · '+px(p.qty)+' 份'+(p.lev?' · '+p.lev+'×':'');
+ pos.textContent=(p.practice?'[练习档位] ':'')+p.s+' · '+(p.d===1?'多':'空')+' · '+px(p.qty)+' 份'+(p.lev?' · '+p.lev+'×':'');
  let details=document.createElement('div');details.className='grid';
  for(let [k,t] of [['开仓均价',px(p.entry)],['最新价',m?px(m):'等待报价'],['浮盈亏 / U',m?signed(pnl):'—'],['收益率',m?fmt(pnl/p.margin*100,2)+'%':'—'],['止盈',px(p.tp)],['止损',px(p.sl)]]){
  let box=document.createElement('div'),b=document.createElement('b');box.textContent=k;b.textContent=t;if(k==='浮盈亏 / U'||k==='收益率')color(b,pnl);box.append(b);details.append(box)}
@@ -150,7 +155,16 @@ function render(){
  small.textContent=offline?'演练行情 · 无资金费率':f&&f.p===p&&f.due>Date.now()+clock&&Date.now()-f.at<45000?('费率 '+(f.rate*100).toFixed(5)+'% · '+new Date(f.due).toLocaleTimeString()+' 预计'+(f.net<0?'支付 ':'收取 ')+Math.abs(f.net).toFixed(6)+' U'):'资金费率暂不可用';
  pos.append(small)
 }
-let tierData=null,imported=null,tierBusy=false;
+let tierData=null,imported=null,tierBusy=false,allowOne=false,tierError='等待档位';
+try{imported=JSON.parse(localStorage.getItem('jxTier314')||'null');if(imported?.format!=='JX-tiers-1'||!imported?.tiers)imported=null}catch{imported=null}
+$('oneX').onclick=()=>{
+ if(offline)return toast('演练已有独立档位');
+ stop();allowOne=!allowOne;
+ $('oneX').textContent='缺档位时用 1× 模拟 · '+(allowOne?'开':'关');
+ render();toast('设置只在本次页面生效，自动模拟需重新启动')
+};
+$('fetchTier').onclick=()=>{if(offline)return toast('当前为离线演练');updateTiers()};
+
 function parseTiers(raw){
  const map=Object.create(null);
  function walk(x,s){
@@ -179,20 +193,24 @@ function resolveTier(rows,request,margin){
 }
 function tier(s,c){
  if(offline)return Math.min(c.lev,10);
- let t=activeTiers();return t?resolveTier(t.tiers[s],c.lev,c.margin):0
+ let rows=activeTiers(s)?.tiers[s];
+ if(!rows)return allowOne?1:0;
+ try{return resolveTier(rows,c.lev,c.margin)}catch{return 0}
 }
-function activeTiers(){
- for(let x of [imported,tierData])if(x&&Date.now()-x.time>=-3000&&Date.now()-x.time<900000)return x;
+function activeTiers(s){
+ for(let x of [imported,tierData])if(x&&(!s||x.tiers[s])&&Date.now()-x.time>=-3000&&Date.now()-x.time<900000)return x;
  return null
 }
 async function updateTiers(){
  if(offline||document.hidden||tierBusy)return;
- tierBusy=true;
+ if(Date.now()<retryAt)return toast('请等待冷却结束');
+ tierBusy=true;$('fetchTier').disabled=true;
  try{
  let r=await fetch('https://www.binance.com/bapi/futures/v1/friendly/future/common/brackets',{credentials:'omit',redirect:'error',cache:'no-store',signal:deadline(9000)});
- if(!r.ok)throw Error();
+ if(!r.ok){if([418,429].includes(r.status)){retryAt=Date.now()+(r.status===418?1800000:60000);throttle='档位 '+r.status;stop()}throw Error('HTTP '+r.status)}
  tierData={time:Date.now(),tiers:parseTiers(await r.json())}
- }catch{}finally{tierBusy=false;showMarket()}
+ tierError='返回数据未覆盖该币';
+ }catch(e){tierError=/^HTTP /.test(e.message)?e.message:e.name==='AbortError'?'请求超时':'接口、网络或跨域失败'}finally{tierBusy=false;$('fetchTier').disabled=false;showMarket();render()}
 }
 $('importTiers').onclick=()=>$('tierFile').click();
 $('tierFile').onchange=async e=>{
@@ -202,15 +220,15 @@ $('tierFile').onchange=async e=>{
  let x=JSON.parse(await f.text());
  if(x.format!=='JX-tiers-1'||!Number.isFinite(x.time)||Math.abs(Date.now()-x.time)>=900000||x.time>Date.now()+3000||!x.tiers||!Object.keys(x.tiers).length)throw Error();
  for(let k of Object.keys(x.tiers))if(!nameOK(k)||!resolveTier(x.tiers[k],125,1))delete x.tiers[k];if(!Object.keys(x.tiers).length)throw Error();
- stop();imported=x;showMarket();toast('已导入快照，15 分钟有效。自动模拟需重新启动')
+ stop();imported=x;try{localStorage.setItem('jxTier314',JSON.stringify(x))}catch{}showMarket();toast('已导入快照，15 分钟有效。自动模拟需重新启动')
  }catch{toast('请导入刚从 JX 电脑端导出的有效档位文件')}
 };
 function enter(s,d,why){
  let c=state.cfg,v=quote(s);if(!v||state.pos)return toast('报价过期或已有仓位');
- let lev=tier(s,c);if(!lev)return toast('缺少有效档位，请在策略页导入');
+ let lev=tier(s,c);if(!lev)return toast(activeTiers(s)?'档位无效或保证金过大，请检查设置':'策略页可重新获取、导入档位或开启 1× 模拟');
  if(c.sl*lev>=100)return toast('止损距离过大，已跳过');
  let qty=c.margin*lev/v,fee=v*qty*.0005;if(c.margin+fee>state.wallet)return toast('模拟余额不足');
- state.wallet-=fee;state.pos={s,d,lev,opened:Date.now(),hold:c.hold||0,style:c.strategy,entry:v,qty,margin:c.margin,fee,tp:v*(1+d*c.tp/100),sl:v*(1-d*c.sl/100)};persist();render();toast(why+' · '+s+(d===1?' 做多':' 做空'));subscribe()
+ state.wallet-=fee;state.pos={s,d,lev,practice:!offline&&!activeTiers(s),opened:Date.now(),hold:c.hold||0,style:c.strategy,entry:v,qty,margin:c.margin,fee,tp:v*(1+d*c.tp/100),sl:v*(1-d*c.sl/100)};persist();render();toast(why+' · '+s+(d===1?' 做多':' 做空'));subscribe()
 }
 function exit(reason){
  let p=state.pos,v=p&&quote(p.s);if(!v)return toast('暂无新报价，模拟平仓未执行');
@@ -423,8 +441,8 @@ $('check').onclick=async()=>{
  $('version').textContent='正在检查…';
  try{let r=await fetch('https://api.github.com/repos/'+repo+'/releases/latest',{cache:'no-store',credentials:'omit',signal:deadline(10000)}),a=await r.json(),tag=a.tag_name;
  if(!/^v\d+\.\d+\.\d+$/.test(tag)||!a.assets.some(t=>t.name==='JX-Mobile.html'))throw Error();
- let newer=tag.slice(1).localeCompare('3.13.0','en',{numeric:true})>0;
- $('version').textContent=newer?'有新版本 '+tag+'，请先导出备份，下载新版后导入。':'当前已是最新版本 3.13.0';
+ let newer=tag.slice(1).localeCompare('3.14.0','en',{numeric:true})>0;
+ $('version').textContent=newer?'有新版本 '+tag+'，请先导出备份，下载新版后导入。':'当前已是最新版本 3.14.0';
  if(newer){$('download').href='https://github.com/'+repo+'/releases/download/'+tag+'/JX-Mobile.html';$('download').textContent='下载 '+tag+''}
  }catch{$('version').textContent='检查失败，请在 GitHub 发布页核对版本。'}
 };

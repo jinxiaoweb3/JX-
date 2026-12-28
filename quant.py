@@ -257,7 +257,9 @@ def parse(raw,end,step):
         out.append((o,h,l,c,v))
     return out
 
-def report(rows):
+def evaluate(rows):
+    """Identical evaluation for the manual panel and the paper-only decision gate."""
+    if len(rows)<240:raise ValueError('不足 240 根已收盘 K 线')
     samples=[features(rows[i-79:i+1]) for i in range(79,len(rows))]
     current,tags,ind=samples[-1]
     change=[rows[i+3][3]/rows[i][3]-1 for i in range(79,len(rows)-3)]
@@ -265,18 +267,31 @@ def report(rows):
     Y=[int(x>0) for x in change]
     cut=len(Y)*3//4
     train=cut-3
+    if len(set(Y[:train]))<2 or ind['ATR']<=0:return samples,change,None
+    model=fit(X[:train],Y[:train])
+    pred=list(map(model,X[cut:]))
+    check=Y[cut:]
+    acc=avg([(p>=.5)==y for p,y in zip(pred,check)])
+    majority=avg(Y[:train])>=.5
+    baseline=avg([y==majority for y in check])
+    brier=avg([(p-y)**2 for p,y in zip(pred,check)])
+    score=fit(X,Y)(current)
+    return samples,change,(train,len(check),acc,baseline,brier,score)
+
+def confirms(stats,side):
+    if not stats or side not in (-1,1):return False
+    _,_,accuracy,base,_,score=stats
+    return accuracy>base and (score>=.55 if side==1 else score<=.45)
+
+def report(rows):
+    samples,change,stats=evaluate(rows)
+    current,tags,ind=samples[-1]
     lines=['模型  /  未来 3 根收盘价高于当前价，持平计入未涨']
-    if len(set(Y[:train]))<2 or ind['ATR']<=0:lines.append('样本缺少变化，暂停评分')
+    if not stats:lines.append('样本缺少变化，暂停评分')
     else:
-        model=fit(X[:train],Y[:train])
-        pred=list(map(model,X[cut:]))
-        check=Y[cut:]
-        acc=avg([(p>=.5)==y for p,y in zip(pred,check)])
-        baseline=avg([y==(avg(Y[:train])>=.5) for y in check])
-        brier=avg([(p-y)**2 for p,y in zip(pred,check)])
-        score=fit(X,Y)(current)
+        train,count,acc,baseline,brier,score=stats
         lines.extend([f'本地逻辑回归  ·  上涨评分 {score*100:.1f} / 100（未校准）',
-          f'训练 {train}  ·  隔离 3  ·  后段验证 {len(check)}  ·  方向准确率 {acc:.1%}',
+          f'训练 {train}  ·  隔离 3  ·  后段验证 {count}  ·  方向准确率 {acc:.1%}',
           f'训练多数类基准 {baseline:.1%}  ·  Brier {brier:.3f}（越低越好）',
           '未超过基准，暂无优势' if acc<=baseline else '本段超过基准，仍需跨行情验证'])
     lines.extend(['标签有重叠，评分用全部有标签样本重训。未计交易成本，非盈利胜率。','','形态候选  /  近 80 根 · 拐点需右侧 2 根确认','、'.join(tags) or '未识别到形态',

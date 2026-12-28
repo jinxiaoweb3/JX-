@@ -1,0 +1,8 @@
+{
+  "appId": "com.jinxiaoweb3.jxpaper",
+  "appName": "JX 模拟交易",
+  "webDir": "www",
+  "backgroundColor": "#09121e",
+  "android": {"allowMixedContent": false, "webContentsDebuggingEnabled": false},
+  "ios": {"contentInset": "automatic"}
+}

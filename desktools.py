@@ -33,9 +33,16 @@ DISCLAIMER="""本软件用于研究、模拟和用户自行授权的交易执行
 使用者应遵守适用法律及交易所规则，仅使用本人或合法授权的账户，自行决定策略、权限与风险限额，核对实盘成交及保护单。请勿开放提现权限。群通知可能延迟或丢失，群成员可见推送内容。第三方服务依其各自条款运行。
 
 在适用法律允许的范围内，开发者不对交易决定、市场波动或第三方故障产生的损失作出赔偿承诺。本声明不排除依法不得免除的责任。不同意请勿开启实盘。"""
-GUIDE=r"""3.13 使用指南
+GUIDE=r"""3.14 使用指南
 
-- Windows「K 线 → AI 量化」仅分析选中合约和周期。用最近 240 至 499 根已收盘 K 线做本地逻辑回归，留出末段验证。评分未经校准，不参与下单。形态是规则候选，不能证明盈利。
+- 每户模拟本金 10,000 U，原有 50 U 模拟账户一次性补入 9,950 U，保留历史盈亏、仓位和当日风控。连亏三次按北京时间次日重评，日损和持仓预留独立计算。实盘、测试网资金不变。
+- 在 Windows 本地模拟的策略窗口勾选「AI 确认开单」，应用方案再启动。每轮对最多 5 个原策略候选用 1m 已收盘数据复核，后段验证准确率须高于多数类基准，多单上涨评分至少 55，空单至多 45。仍检查档位、报价与预算。K 线研究面板本身只读。评分不等于盈利概率。
+- Webhook 列表显示脱敏地址，点「添加到列表」后需保存。添加 API 即自动只读查询，账户组显示合计，可点「各户盈亏」查看明细。不要授予提现权限。
+- UM 为 U 本位，CM 为币本位，CM 只分析。手机策略页支持重试或导入 15 分钟内的档位快照，缺档位可手动开启本次 1× 练习，档位恢复后新仓会恢复所选杠杆限制。
+- 手机 App 构建说明见仓库 mobile/README.md。安卓测试包为调试签名，不能保证跨版本覆盖更新。手机仅供模拟，不能后台托管。
+
+
+- Windows「K 线 → AI 量化」仅分析选中合约和周期。用最近 240 至 499 根已收盘 K 线做本地逻辑回归，留出末段验证。面板评分未经校准，模拟开单需单独开启 AI 确认。形态是规则候选，不能证明盈利。
 - 扫描分散请求。HTTP 429 表示请求超限，418 表示 IP 暂时被封。等冷却结束，核实账户、挂单与保护单后再启动。没有服务端时限时本地分别等待 60 或 300 秒，不能保证届时已解封。
 - 手机用 Safari 或 Chrome 打开可信 HTTPS 页面。历史数据与推送分开显示，历史失败时可输入完整合约名回车，等待推送积累。两路均失败请看网络提示。更换网址前在「我的」导出备份，手机只支持模拟。
 
@@ -193,20 +200,23 @@ def api(ui,mode):
     vault=ui.accounts[mode]
     n=int(ui.count.get())
     state=label(w,'',GREEN)
+    ui.api_status=label(w,'添加后自动只读查询钱包及可用余额，不启动交易。',GREEN)
     label(w,'仅限授权账户。只在本次运行中保留，不写入配置。禁止开启提现权限。')
     key=secret(w,'API Key')
     sec=secret(w,'HMAC Secret')
     def update():
-        state.config(text=f'已添加 {len(vault)} / {n} 户  ·  '+('可关闭窗口并只查余额' if len(vault)==n else '请按账户顺序添加'))
+        state.config(text=f'已添加 {len(vault)} / {n} 户  ·  '+('已添加完毕' if len(vault)==n else '请按账户顺序添加'))
     def add():
         a,b=key.get().strip(),sec.get().strip()
         if not a or not b or len(vault)>=n or any(k==a for k,_ in vault):
             messagebox.showerror('未添加','检查空值、重复密钥或同步账户数。',parent=w);return
         vault.append((a,b.encode()))
+        ui.auto_balance(mode)
         key.delete(0,'end');sec.delete(0,'end')
         update()
     def clear():
         vault.clear()
+        ui.auto_balance(mode)
         key.delete(0,'end');sec.delete(0,'end')
         update()
     update()
@@ -270,21 +280,22 @@ def hooks(ui):
     items=list(c.entries)
     label(w,'企业微信和钉钉可混合添加。地址与加签密钥使用当前 Windows 用户加密保存。推送会向所有启用的群展示交易详情。')
     state=label(w,c.status,GREEN)
-    table=ttk.Treeview(w,columns=('id','type','end','sign'),show='headings',height=5,selectmode='browse')
-    for k,t,width in zip(table['columns'],('序号','平台','地址尾号','加签'),(60,125,145,88)):
+    frame=row(w)
+    table=ttk.Treeview(frame,columns=('id','type','end','sign'),show='headings',height=5,selectmode='browse')
+    for k,t,width in zip(table['columns'],('序号','平台','Webhook（已脱敏）','加签'),(50,95,260,65)):
         table.heading(k,text=t)
         table.column(k,width=width,anchor='center')
-    frame=row(w)
     scroll=ttk.Scrollbar(frame,command=table.yview)
     table.config(yscrollcommand=scroll.set)
     scroll.pack(side='right',fill='y')
-    table.pack(in_=frame,fill='both',expand=True)
+    table.pack(fill='both',expand=True)
     def render():
         table.delete(*table.get_children())
         for i,(url,key) in enumerate(items):
-            table.insert('','end',iid=str(i),values=(i+1,'企业微信' if 'weixin.qq.com' in url else '钉钉','•••• '+url[-4:],'是' if key else '—'))
+            table.insert('','end',iid=str(i),values=(i+1,'企业微信' if 'weixin.qq.com' in url else '钉钉',('qyapi.weixin.qq.com' if 'weixin.qq.com' in url else 'oapi.dingtalk.com')+' / ••••'+url[-6:],'是' if key else '—'))
         if items:table.selection_set(str(len(items)-1));table.see(str(len(items)-1))
     render()
+    state.config(text=f'已保存 {len(items)}/10 · '+c.status)
     paper=tk.BooleanVar(value=c.paper)
     tk.Checkbutton(w,text='包含本地模拟的开仓、平仓和止盈止损',variable=paper,fg=TEXT,bg=BG,selectcolor=CARD,activebackground=BG,activeforeground=TEXT,font=(FONT,10)).pack(anchor='w')
     hook=secret(w,'Webhook 地址 · 仅支持官方 HTTPS 地址')

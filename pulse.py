@@ -8,7 +8,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 TZ = dt.timezone(dt.timedelta(hours=8))
-LIMIT = 50.0
+LIMIT = 10000.0
+
+def paper_capital(st):
+    # Legacy paper wallets started at 50 U. Preserve P/L and all exposure.
+    if 'paper_capital' not in st:
+        st['balance']+=LIMIT-50
+        st['start']+=LIMIT-50
+        st['paper_capital']=LIMIT
+
 def today():
     return dt.datetime.now(TZ).date().isoformat()
 
@@ -366,6 +374,7 @@ class Scanner:
         self.lock=threading.Lock()
         self.stop=threading.Event()
         self.early=False
+        self.ai=False
         self.rule=strat.Rule()
         self.interest=marketintel.Interest()
         self.ranks={}
@@ -440,10 +449,23 @@ class Scanner:
             except Exception:pass
         if not self.ranks and self.rule.style:
             logging.warning('24h 榜单无有效数据，本轮信号停用')
+    def screen(self,end,choices):
+        if not self.ai:return choices
+        selected=[]
+        for row,meta in choices[:5]:
+            if self.stop.is_set() or not 0<=self.api.now()-end<55000:break
+            try:
+                if ai_check(self.api,row,end):
+                    selected.append((dict(row,ai_end=end),meta))
+            except Halt:raise
+            except Exception as e:
+                logging.warning('AI 模拟 · %s 数据不可用，跳过 %s',row['symbol'],type(e).__name__)
+        if choices and not selected:logging.info('AI 未确认候选、样本不足或行情超时，本轮不开仓')
+        return selected
     def publish_early(self,end,done,good,choices):
         if not choices or done<32 or good*10<done*9:return False
         if self.stop.is_set() or self.failed or not 0<=self.api.now()-end<55000:return False
-        self.result=(end,sorted(choices,key=lambda x:-x[0]['score']))
+        self.result=(end,self.screen(end,sorted(choices,key=lambda x:-x[0]['score'])))
         self.wake.set()
         logging.info('边扫边选 · 已检查 %d 个可交易合约，有效 %d，提交 %d 个候选，继续扫描',done,good,len(choices))
         return True
@@ -513,7 +535,7 @@ class Scanner:
         elif self.api.mode=='paper' and not self.early and not self.rule.style and self.api.now()-end>=55000:
             end,picks=self.recheck(rows,jobs)
         if not picks and ok>=len(rows)*.90:logging.info('未开仓 · 暂无符合所选策略的合约')
-        self.result=(end,picks)
+        self.result=(end,self.screen(end,picks))
         self.wake.set()
     def recheck(self,rows,jobs):
         now=self.api.now()
@@ -549,6 +571,19 @@ class Scanner:
             except Exception as e:
                 logging.error('全市场扫描失败 %s，本轮不下单',failure(e))
 
+def ai_check(api,row,end):
+    if api.mode!='paper':raise Halt('AI 确认仅限本地模拟')
+    import quant
+    raw=api.call('klines',symbol=row['symbol'],interval='1m',limit=499,endTime=end-1)
+    rows=quant.parse(raw,end,60000)
+    if rows[-1][3]!=float(row['close']):return False
+    stats=quant.evaluate(rows)[2]
+    ok=quant.confirms(stats,row['side'])
+    if stats:
+        logging.info('AI 模拟 · %s %s · 上涨评分 %.1f · 验证 %.1f%% / 基准 %.1f%% · %s',
+            row['symbol'],'多' if row['side']==1 else '空',stats[-1]*100,stats[2]*100,stats[3]*100,'通过' if ok else '跳过')
+    return ok
+
 def choose(api,budget,result,cfg=None):
     end,picks=result
     from collections import Counter
@@ -565,6 +600,9 @@ def choose(api,budget,result,cfg=None):
                 continue
         if cfg and api.mode=='paper' and not api.session.tiers.get(s,D('0')):
             reasons['逐币杠杆档位缺失或过期']+=1
+            continue
+        if cfg and cfg.ai and (api.mode!='paper' or row.get('ai_end')!=end):
+            reasons['AI 未确认本轮信号']+=1
             continue
         t=api.call('ticker/bookTicker',symbol=s)
         bid,ask=float(t['bidPrice']),float(t['askPrice'])
@@ -792,6 +830,7 @@ class Settings:
     early:bool=False
     exit_minutes:int=0
     fixed:float=0
+    ai:bool=False
     def __post_init__(self):
         if not math.isfinite(self.fixed) or self.fixed<0:raise ValueError("每仓保证金须为正数，留空自动")
         if self.exit_minutes not in (0,15,30,60,120):raise ValueError('离场时间无效')
@@ -976,6 +1015,7 @@ def check(m):
 
 def run(mode,keys=None,stop=None,cfg=None,report=None,session=None):
     stop=stop or threading.Event()
+    if cfg and cfg.ai and mode!='paper':raise Halt('AI 确认仅限本地模拟')
     if mode not in ('live','demo','paper') or not keys:raise Halt('缺少账户')
     with socket.socket() as lock:
         lock.bind(('127.0.0.1',49371))
@@ -1000,12 +1040,14 @@ def run(mode,keys=None,stop=None,cfg=None,report=None,session=None):
             if any(m.file==x.file for x in team):raise Halt('同一账户不能重复加入')
             if m.file.exists():
                 m.st=json.loads(m.file.read_text())
+                if mode=="paper":paper_capital(m.st)
                 if m.st.get('history') and m.st['cool']>time.time():
                     closed=max((r.get('closed') or 0 for r in m.st['history']),default=0)
                     if closed and abs(m.st['cool']-closed-900)<5:m.st['cool']=closed+60
             else:
                 if mode=='live' and b>50.01:raise Halt('每户首次实盘余额限50 U')
                 m.st=dict(day=today(),start=b,balance=b,pos=None,cool=0,losses=0,minute=0)
+            if mode=='paper':m.st['paper_capital']=LIMIT
             if mode!='paper':
                 if m.st['pos']:
                     if any(p['phase']!='protected' for p in holdings(m.st)):(ROOT/'PAUSE').touch()
@@ -1018,8 +1060,9 @@ def run(mode,keys=None,stop=None,cfg=None,report=None,session=None):
         if report:report([m.file for m in team])
         scanner=Scanner(team[0])
         scanner.rule=(cfg or Settings()).rule
+        scanner.ai=bool(cfg and cfg.ai)
         scanner.early=bool(cfg and cfg.early)
-        logging.info('本次策略 · %s',strat.NAMES[scanner.rule.style])
+        logging.info('本次策略 · %s',strat.NAMES[scanner.rule.style]+(' · AI 确认模拟' if cfg and cfg.ai else ''))
         scanner.session=session or Session()
         for m in team:m.session=scanner.session
         if mode=='paper':
@@ -1107,7 +1150,9 @@ def drive(team,pool,scanner,stop,cfg):
                 v=m.st
                 if v['cool']>time.time():why.append('冷却剩余 %d 秒'%math.ceil(v['cool']-time.time()))
                 if len(holdings(v))>=cfg.slots:why.append('已达每户持仓上限')
-                if risk(v,cfg)<=0:why.append('风险预算不足或连续亏损')
+                if risk(v,cfg)<=0:
+                    if v['losses']>=3:why.append(f'账户 {m.num} 连亏 3 次，次日北京时间零点后重评')
+                    else:why.append(f"账户 {m.num} 风险不足 · 日限 {cfg.day_limit:g} U，日亏 {max(0,v['start']-v['balance']):.3f} U，持仓预留 {reserved(v):.3f} U，余额 {v['balance']:.3f} U")
                 if cfg.daily and v['balance']-v['start']+1e-9>=cfg.daily:why.append('当日盈利已达标')
             logging.info('未开仓 · '+' / '.join(dict.fromkeys(why)))
             continue
