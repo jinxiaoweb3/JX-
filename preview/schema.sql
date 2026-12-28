@@ -4,6 +4,6 @@ CREATE TABLE IF NOT EXISTS jx_sessions(token TEXT PRIMARY KEY,code TEXT UNIQUE N
 CREATE TABLE IF NOT EXISTS jx_news(version TEXT PRIMARY KEY,body TEXT NOT NULL,created INTEGER NOT NULL);
 INSERT OR IGNORE INTO jx_news VALUES('4.5.0','新增全市场自动模拟、短周期模型对比和收益曲线。每个账号每个版本只能投票一次。手机版需前台运行，模拟结果不代表实际收益。',0);
 CREATE TABLE IF NOT EXISTS jx_ballots(version TEXT,uid TEXT,value INTEGER CHECK(value IN (-1,1)),PRIMARY KEY(version,uid));
-CREATE TABLE IF NOT EXISTS jx_comments(id INTEGER PRIMARY KEY AUTOINCREMENT,version TEXT,uid TEXT,body TEXT,created INTEGER);
-CREATE INDEX IF NOT EXISTS jx_comment_idx ON jx_comments(version,id);
+CREATE TABLE IF NOT EXISTS jx_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,version TEXT,uid TEXT,body TEXT,created INTEGER);
+CREATE INDEX IF NOT EXISTS jx_comment_idx ON jx_messages(version,id);
 CREATE TABLE IF NOT EXISTS jx_hearts(id INTEGER,uid TEXT,PRIMARY KEY(id,uid));

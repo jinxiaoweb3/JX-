@@ -56,19 +56,19 @@ export async function handle(req,env){
  if(a==='vote'&&[1,-1].includes(x.vote)){
  if(!(await q('INSERT OR IGNORE INTO jx_ballots VALUES(?,?,?)',version,uid,x.vote).run()).meta.changes)return fail('已投票，无法修改',409)
  }else if(a==='post'&&body&&body.length<=240){
- let r=await q('INSERT INTO jx_comments(version,uid,body,created) SELECT ?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM jx_comments WHERE uid=? AND created>?)',version,uid,body,now,uid,now-5000).run()
+ let r=await q('INSERT INTO jx_messages(version,uid,body,created) SELECT ?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM jx_messages WHERE uid=? AND created>?)',version,uid,body,now,uid,now-5000).run()
  if(!r.meta.changes)return fail('请稍后再发',429)
  }else if(a==='delete'){
- await q('DELETE FROM jx_comments WHERE id=? AND version=? AND (uid=? OR ?=1)',x.id,version,uid,+admin).run()
+ await q('DELETE FROM jx_messages WHERE id=? AND version=? AND (uid=? OR ?=1)',x.id,version,uid,+admin).run()
  }else if(a==='like'){
- await q('INSERT OR IGNORE INTO jx_hearts SELECT id,? FROM jx_comments WHERE version=? AND id=?',uid,version,x.id).run()
+ await q('INSERT OR IGNORE INTO jx_hearts SELECT id,? FROM jx_messages WHERE version=? AND id=?',uid,version,x.id).run()
  }else if(a!=='read')return fail('操作无权限或参数错误')
  let list=(await q(`SELECT n.*,(SELECT count(*) FROM jx_ballots WHERE version=n.version AND value=1) likes,
  (SELECT count(*) FROM jx_ballots WHERE version=n.version AND value=-1) dislikes,
  (SELECT value FROM jx_ballots WHERE version=n.version AND uid=?) mine,
- (SELECT count(*) FROM jx_comments WHERE version=n.version) total FROM jx_news n ORDER BY created DESC`,uid).all()).results
+ (SELECT count(*) FROM jx_messages WHERE version=n.version) total FROM jx_news n ORDER BY created DESC`,uid).all()).results
  let rows=(await q(`SELECT c.id,c.body,c.created,m.badge,c.uid=? AS mine,(SELECT count(*) FROM jx_hearts WHERE id=c.id) hearts,
- EXISTS(SELECT 1 FROM jx_hearts WHERE id=c.id AND uid=?) liked FROM jx_comments c JOIN jx_members m ON c.uid=m.uid
+ EXISTS(SELECT 1 FROM jx_hearts WHERE id=c.id AND uid=?) liked FROM jx_messages c JOIN jx_members m ON c.uid=m.uid
  WHERE c.version=? AND c.id<? ORDER BY c.id DESC LIMIT 21`,uid,uid,version,Number(x.cursor)||Number.MAX_SAFE_INTEGER).all()).results
  return json({...profile,...list.find(n=>n.version===version),list,comments:rows.slice(0,20),more:rows.length>20})
 }

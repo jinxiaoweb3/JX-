@@ -15,7 +15,7 @@ jobs:
   prepare:
     if: >-
       github.repository == 'jinxiaoweb3/JX-' && github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' && github.event.before == '782ce8ad2a017742b94eb767943c2996dbf72548' &&
+      github.ref == 'refs/heads/main' && github.event.before == 'daea2fb0a864510a1a3ea9ffdcd85f1b1a4da116' &&
       github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     permissions:
@@ -26,14 +26,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/v4.4.0 -f sha="$GITHUB_SHA"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/v4.5.0 -f sha="$GITHUB_SHA"
           sleep 5
-          gh workflow run jx-release.yml --repo "$GITHUB_REPOSITORY" --ref v4.4.0 -f origin="$GITHUB_RUN_ID"
+          gh workflow run jx-release.yml --repo "$GITHUB_REPOSITORY" --ref v4.5.0 -f origin="$GITHUB_RUN_ID"
   android:
     if: >-
       github.repository == 'jinxiaoweb3/JX-' && github.ref_type == 'tag' &&
       ((github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) ||
-       (github.event_name == 'workflow_dispatch' && github.ref_name == 'v4.4.0' &&
+       (github.event_name == 'workflow_dispatch' && github.ref_name == 'v4.5.0' &&
         github.actor == 'github-actions[bot]' && github.triggering_actor == github.actor))
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -70,7 +70,7 @@ jobs:
     if: >-
       !cancelled() && github.repository == 'jinxiaoweb3/JX-' && github.ref_type == 'tag' &&
       ((github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) ||
-       (github.event_name == 'workflow_dispatch' && github.ref_name == 'v4.4.0' &&
+       (github.event_name == 'workflow_dispatch' && github.ref_name == 'v4.5.0' &&
         github.actor == 'github-actions[bot]' && github.triggering_actor == github.actor))
     timeout-minutes: 15
     env:
@@ -150,4 +150,4 @@ jobs:
         run: |
           $assets = @("JX-Windows.zip", "JX-Mobile.html")
           if (Test-Path JX-Android-test.apk) { $assets += "JX-Android-test.apk" }
-          gh release create "$env:RELEASE_TAG" @assets --verify-tag --title "JX 自动交易机器人 $env:RELEASE_TAG" --notes-file CHANGELOG.md
+          gh release create "$env:RELEASE_TAG" @assets --verify-tag --prerelease --title "JX 自动交易机器人 $env:RELEASE_TAG 预览版" --notes-file CHANGELOG.md
