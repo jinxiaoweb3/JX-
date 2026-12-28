@@ -15,7 +15,7 @@ jobs:
   prepare:
     if: >-
       github.repository == 'jinxiaoweb3/JX-' && github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' && github.event.before == '2447ef5866c89e1d49c9906d417e552e835d923e' &&
+      github.ref == 'refs/heads/main' && github.event.before == 'c04c609c5a6b859b4e62a1601c8472e34b4657be' &&
       github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     permissions:
@@ -26,14 +26,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/v3.10.1 -f sha="$GITHUB_SHA"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/v3.11.0 -f sha="$GITHUB_SHA"
           sleep 5
-          gh workflow run jx-release.yml --repo "$GITHUB_REPOSITORY" --ref v3.10.1 -f origin="$GITHUB_RUN_ID"
+          gh workflow run jx-release.yml --repo "$GITHUB_REPOSITORY" --ref v3.11.0 -f origin="$GITHUB_RUN_ID"
   package:
     if: >-
       github.repository == 'jinxiaoweb3/JX-' && github.ref_type == 'tag' &&
       ((github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) ||
-       (github.event_name == 'workflow_dispatch' && github.ref_name == 'v3.10.1' &&
+       (github.event_name == 'workflow_dispatch' && github.ref_name == 'v3.11.0' &&
         github.actor == 'github-actions[bot]' && github.triggering_actor == github.actor))
     timeout-minutes: 15
     env:

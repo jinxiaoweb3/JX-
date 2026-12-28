@@ -19,11 +19,22 @@ async function trial(direction,style,age,stale){
     return reason;
 }
 (async()=>{
-    for (const style of [0,1,2]){
+    for (const style of [0,1,2,3,4,5]){
         assert.equal(await trial(1,style,16,false),'趋势反转');
         assert.equal(await trial(-1,style,16,false),null);
         assert.equal(await trial(1,style,14,false),null);
         assert.equal(await trial(1,style,16,true),null);
     }
-    console.log('Mobile trend exits: 12 cases passed');
+    console.log('Mobile trend exits: 24 cases passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
+const tiers=new Function('nameOK',src.slice(src.indexOf('function parseTiers'),src.indexOf('function tier('))+';return {parseTiers,resolveTier}')(s=>s.endsWith('USDT'));
+for(const n of [10,20,40,50,75]){
+    const data={data:[{symbol:'ATUSDT',brackets:[{bracketNotionalFloor:0,bracketNotionalCap:1000,maxOpenPosLeverage:n}]}]};
+    const rows=tiers.parseTiers(data).ATUSDT;
+    assert.equal(tiers.resolveTier(rows,125,2),n);
+    assert.equal(tiers.resolveTier(rows,3,2),3);
+}
+assert.equal(tiers.resolveTier(null,125,2),0);
+assert.equal(tiers.resolveTier([[0,100,50],[100,200,20]],125,6),20);
+assert.equal(tiers.resolveTier([[0,100,50],[101,200,20]],125,6),0);
+console.log('Mobile tier checks passed');

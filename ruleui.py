@@ -18,7 +18,7 @@ def edit(ui,bg,card,text,green,muted,font):
     style=tk.IntVar(value=ui.rule.style)
     desc=tk.StringVar()
     for i,name in enumerate(st.NAMES):
-        Capsule(line,name,lambda:populate(st.PRESETS[style.get()]),style,i).pack(side='left',padx=3)
+        Capsule(line,name,lambda:populate(st.PRESETS[style.get()]),style,i,width=111).grid(row=i//4,column=i%4,padx=3,pady=2)
     tk.Label(w,textvariable=desc,wraplength=480,justify='left',fg=green,bg=bg,font=(font,10)).pack(anchor='w',pady=(0,12))
     grid=tk.Frame(w,bg=card,padx=16,pady=12)
     grid.pack(fill='x')
@@ -30,34 +30,41 @@ def edit(ui,bg,card,text,green,muted,font):
         ('volume','最低量比','0.5 – 20'),
         ('lookback','突破回看根数','1 – 30'),
         ('distance','距 EMA9 上限 (%)','0.1 – 5'),
-        ('extreme','RSI 下限（上限 = 100 − 下限）','10 – 45')]):
-        tk.Label(grid,text=title,font=(font,10),bg=card,fg=text).grid(row=i,column=0,sticky='w',pady=6)
+        ('extreme','RSI 下限（上限 = 100 − 下限）','10 – 45'),
+        ('oi','5m OI 最小增幅 (%)','0 关闭 · 最高 50')]):
+        tk.Label(grid,text=title,font=(font,10),bg=card,fg=text).grid(row=i,column=0,sticky='w',pady=3)
         entry=ttk.Combobox(grid,values=('双向','只做多','只做空'),width=10,state='readonly') if not i else ttk.Entry(grid,width=12)
         entry.grid(row=i,column=1,padx=15)
         fields[k]=entry
         tk.Label(grid,text=hint,bg=card,fg=muted,font=(font,9)).grid(row=i,column=2,sticky='w')
+    tk.Label(grid,text='快讯过滤 · 近 10 分钟',font=(font,10),bg=card,fg=text).grid(row=8,column=0,sticky='w')
+    news=ttk.Combobox(grid,values=('关闭','拦截逆向','同向确认'),width=10,state='readonly')
+    news.grid(row=8,column=1,pady=4)
+    tk.Label(grid,text='需在数据源授权',bg=card,fg=muted,font=(font,9)).grid(row=8,column=2,sticky='w')
     def populate(rule):
+        news.current(rule.news)
+        news.configure(state='disabled' if rule.style==7 else 'readonly')
         desc.set(st.HELP[rule.style])
         fields['direction'].current((0,1,-1).index(rule.direction))
         for k,entry in list(fields.items())[1:]:
             entry.config(state='normal')
             entry.delete(0,'end')
             entry.insert(0,getattr(rule,k))
-            if ((k in ('top','minimum') and not rule.style) or (k=='lookback' and rule.style==2)
+            if ((k in ('top','minimum') and not rule.style) or (k=='lookback' and rule.style in (2,5))
                 or (k=='extreme' and rule.style!=3)):entry.config(state='disabled')
     def save():
         try:
             data={k:(int if k in ('top','lookback','extreme') else float)(e.get()) for k,e in list(fields.items())[1:]}
-            rule=st.Rule(style=style.get(),direction=(0,1,-1)[fields['direction'].current()],**data)
+            rule=st.Rule(style=style.get(),news=news.current(),direction=(0,1,-1)[fields['direction'].current()],**data)
         except ValueError:
-            messagebox.showerror('参数错误','请按右侧范围填写，名次、根数和 RSI 请填整数。',parent=w)
+            messagebox.showerror('参数错误','名次、根数和 RSI 请填整数。增仓突破和快讯共振要求 OI 最小增幅大于 0。',parent=w)
             return
         if ui.worker or ui.installing:return
         ui.rule=rule
         ui.rulebtn.config(text=st.NAMES[rule.style])
         w.destroy()
     populate(ui.rule)
-    tk.Label(w,text='仅用已收盘 K 线。方案未经实盘验证，建议先模拟。',bg=bg,fg=muted,font=(font,9)).pack(anchor='w',pady=12)
+    tk.Label(w,text='OI 使用币安主网数据。启用的外部数据不可用时不新开仓。',bg=bg,fg=muted,font=(font,9)).pack(anchor='w',pady=12)
     Capsule(w,'应用方案',save,primary=True).pack(side='right')
     Capsule(w,'恢复预设',lambda:populate(st.PRESETS[style.get()])).pack(side='right',padx=10)
     w.update_idletasks()

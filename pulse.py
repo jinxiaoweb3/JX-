@@ -1,6 +1,6 @@
 """JX 自动交易机器人 | Python 3.10+ | python pulse.py --help"""
 import argparse, datetime as dt, getpass, hashlib, hmac, json, logging, math, os
-import ssl,quotes
+import ssl,quotes,marketintel
 TLS=ssl.create_default_context()
 import socket, time, urllib.parse, urllib.request, urllib.error, uuid
 from decimal import Decimal as D
@@ -164,6 +164,8 @@ def extend(old,one,n,end):
 import queue
 class Session:
     def __init__(self):
+        self.tiers=marketintel.Tiers()
+        self.news=marketintel.News()
         self.commands=queue.Queue()
         self.progress=None
         self.prices={}
@@ -358,6 +360,7 @@ class Scanner:
         self.stop=threading.Event()
         self.early=False
         self.rule=strat.Rule()
+        self.interest=marketintel.Interest()
         self.ranks={}
         self.short={}
         self.feed=CandleFeed(self.stop)
@@ -399,6 +402,16 @@ class Scanner:
             if one[-1][5]<=0: row['side']=0
             elif row['eligible'] and hasattr(self,'session'):
                 self.session.signals[s]=row
+                if self.rule.news:
+                    vote=self.session.news.vote(s,self.api.now()/1000)
+                    row['news']={None:'缺数据',0:'中性',1:'利多',-1:'利空',2:'冲突'}[vote]
+                else:vote=None
+                if row['side']:
+                    oi=self.interest.get(s,end) if self.rule.oi else None
+                    if self.rule.oi:row['oi']='缺数据' if oi is None else f'{oi:+.3f}%'
+                    if not strat.confirmed(self.rule,row['side'],oi,vote):
+                        row.update(side=0,status='ok',filtered='未确认')
+                    else:row['oi_value']=oi
         except Halt:
             self.stop.set()
             raise
@@ -530,6 +543,14 @@ def choose(api,budget,result,cfg=None):
             reasons['行情已超过55秒']+=1
             break
         s=row['symbol']
+        if cfg and (cfg.rule.oi or cfg.rule.news):
+            vote=api.session.news.vote(s,api.now()/1000) if cfg.rule.news else None
+            if not strat.confirmed(cfg.rule,row['side'],row.get('oi_value'),vote):
+                reasons['OI 或快讯未确认']+=1
+                continue
+        if cfg and api.mode=='paper' and not api.session.tiers.get(s,D('0')):
+            reasons['逐币杠杆档位缺失或过期']+=1
+            continue
         t=api.call('ticker/bookTicker',symbol=s)
         bid,ask=float(t['bidPrice']),float(t['askPrice'])
         if not 0<bid<=ask<=bid*1.001: reasons['点差过大']+=1; continue
@@ -543,6 +564,14 @@ def choose(api,budget,result,cfg=None):
                 p.update(type=cfg.kind,target=cfg.target,tick=f['tickSize'],
                          minPrice=f['minPrice'],maxPrice=f['maxPrice'])
                 set_target(p)
+                if api.mode=='paper':
+                    tier=api.session.tiers.get(s,D(p['q'])*D(str(price)))
+                    if not tier:
+                        reasons['逐币杠杆档位缺失或过期']+=1
+                        continue
+                    if cfg.margin=='ISOLATED' and not isolated_ok(p,min(cfg.lev or tier[0],tier[0]),tier[1]):
+                        reasons['逐仓强平缓冲不足']+=1
+                        continue
             return p
         reasons['下单额、步长或风险限制']+=1
     if reasons:logging.info('未开仓 · '+' / '.join('%s %d 个'%(k,v) for k,v in reasons.items()))
@@ -735,10 +764,8 @@ class Settings:
     rule:strat.Rule=strat.Rule()
     early:bool=False
     exit_minutes:int=0
-    paper_cap:int=125
     def __post_init__(self):
         if self.exit_minutes not in (0,15,30,60,120):raise ValueError('离场时间无效')
-        if self.paper_cap not in (10,20,40,50,75,100,125):raise ValueError('模拟杠杆上限无效')
         if type(self.slots)!=int or not 1<=self.slots<=10:raise ValueError('持仓上限应为 1 至 10')
         if not (0<self.budget<=self.day_limit and math.isfinite(self.day_limit)):raise ValueError('需满足 0 < 单笔风险 ≤ 每日亏损预算')
         if self.margin not in ('ISOLATED','CROSSED') or type(self.lev)!=int or not 0<=self.lev<=125:raise ValueError('倍数或仓位无效')
@@ -760,17 +787,25 @@ def set_target(p):
     if not D(p['minPrice'])<=target<=D(p['maxPrice']) or target<=0:raise ValueError('目标超出价格限制')
     p['tp']=format(target,'f')
 
+def isolated_ok(p,lev,mm):
+    return abs(float(p['sl'])/p['entry']-1)+mm+.003<1/lev
+
 def configure(api,p,cfg):
     held=holdings(api.st)
     if len(held)>=cfg.slots or any(t['symbol']==p['symbol'] for t in held):raise Halt('已达持仓上限或重复合约')
     free=api.st['balance']-sum(float(t['q'])*t['entry']*(1/t['lev']+.003) for t in held)
-    lev,mm=min(cfg.lev or cfg.paper_cap,cfg.paper_cap),.005
-    if api.mode!='paper':
+    amount=D(p['q'])*D(str(p['entry']))
+    if api.mode=='paper':
+        tier=api.session.tiers.get(p['symbol'],amount)
+        if not tier:raise Halt('缺少有效逐币档位，跳过模拟开仓')
+        maximum,mm=tier
+        lev=min(cfg.lev or maximum,maximum)
+        logging.info('模拟 %s · 档位 %d× · 滑块 %s · 采用 %d×',p['symbol'],maximum,cfg.lev or '最高',lev)
+    else:
         api.sync()
         api.clean()
         balance,free=api.balance()
         if abs(api.st['balance']-balance)>.01:raise Halt('账户余额发生变化')
-        amount=D(p['q'])*D(str(p['entry']))
         rows=api.auth('leverageBracket',symbol=p['symbol'])
         if isinstance(rows,dict):rows=[rows]
         matches=[b for x in rows if x['symbol']==p['symbol'] for b in x['brackets']
@@ -784,7 +819,7 @@ def configure(api,p,cfg):
         logging.info('%s · 账户 %02d · 档位上限 %d× · 采用 %d×',p['symbol'],getattr(api,'num',0),maximum,lev)
     p.update(margin=cfg.margin,lev=lev)
     if free<float(p['q'])*p['entry']*(1/lev+.003):raise Halt('可用保证金不足')
-    if cfg.margin=='ISOLATED' and abs(float(p['sl'])/p['entry']-1)+mm+.003>=1/lev:
+    if cfg.margin=='ISOLATED' and not isolated_ok(p,lev,mm):
         raise Halt('逐仓止损距离超出估算强平缓冲，跳过')
     if api.mode!='paper':setup(api,p)
     return True
@@ -828,6 +863,11 @@ def execute(pool,team,proto,cfg,cancel):
     if any(len(holdings(m.st))>=cfg.slots or any(x['symbol']==proto['symbol'] for x in holdings(m.st)) for m in team):return
     if any('start' in m.st and not ready(m.st,cfg) for m in team):return
     if not batch(pool,team,lambda m:configure(m,orders[m],cfg),"开仓预检"):return
+    if cfg.rule.news:
+        vote=team[0].session.news.vote(proto['symbol'],team[0].now()/1000)
+        if vote!=proto['d'] and (cfg.rule.news==2 or vote!=0):
+            logging.info('快讯方向变化或过期，取消开仓')
+            return
     if cancel():
         logging.info('未开仓 · 预检后信号过期或已暂停')
         return
@@ -844,6 +884,7 @@ def exit_signal(p,row,minutes,style,now,server_ms):
     def reversed_trend(n):
         return d*row['close_'+n]<d*row['ema9_'+n]<d*row['ema21_'+n]
     if not reversed_trend('5m'):return False
+    if style in (4,6,7):return True
     if style==3:return d*(row['rsi14_1m']-50)<0
     return reversed_trend('15m')
 
@@ -914,6 +955,9 @@ def run(mode,keys=None,stop=None,cfg=None,report=None,session=None):
         logging.info('本次策略 · %s',strat.NAMES[scanner.rule.style])
         scanner.session=session or Session()
         for m in team:m.session=scanner.session
+        if mode=='paper':
+            threading.Thread(target=scanner.session.tiers.run,args=(scanner.stop,getattr(scanner.session,'tier_keys',None)),daemon=True).start()
+        if scanner.rule.news:scanner.session.news.start(scanner.stop,getattr(scanner.session,'feeds',{}))
         threading.Thread(target=scanner.session.feed.run,args=(team[0],scanner.stop),daemon=True).start()
         prices=threading.Thread(target=scanner.session.prices_loop,args=(team[0],scanner.stop),daemon=True)
         prices.start()
@@ -1031,9 +1075,11 @@ def rehearsal_checks():
         api=API('paper')
         api.st={'balance':50}
         order=dict(symbol='DEMO',entry=1,q='10',sl='.99')
-        configure(api,order,Settings('CROSSED',0,paper_cap=n))
+        api.session=Session()
+        api.session.tiers.snapshot=(time.time(),{'DEMO':[(D(0),D(500),n,.005)]})
+        configure(api,order,Settings('CROSSED',125))
         if order['lev']!=n:raise Halt('杠杆自检未通过')
-    result.append('模拟上限 10 / 20 / 40 / 50 / 75 × 通过')
+    result.append('模拟滑块 125× · 逐币 10 / 20 / 40 / 50 / 75 × 通过')
     row=dict(symbol='DEMO',time=2000000,nextFundingTime=2400000,markPrice='10',lastFundingRate='.001')
     pos=dict(symbol='DEMO',d=1,q='10',opened=100)
     if funding_estimate(pos,row,2000)[1]!=-.1 or funding_estimate(dict(pos,d=-1),row,2000)[1]!=.1:

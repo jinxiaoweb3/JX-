@@ -33,10 +33,16 @@ DISCLAIMER="""本软件用于研究、模拟和用户自行授权的交易执行
 使用者应遵守适用法律及交易所规则，仅使用本人或合法授权的账户，自行决定策略、权限与风险限额，核对实盘成交及保护单。请勿开放提现权限。群通知可能延迟或丢失，群成员可见推送内容。第三方服务依其各自条款运行。
 
 在适用法律允许的范围内，开发者不对交易决定、市场波动或第三方故障产生的损失作出赔偿承诺。本声明不排除依法不得免除的责任。不同意请勿开启实盘。"""
-GUIDE=r"""3.10 使用指南
+GUIDE=r"""3.11 使用指南
+
+- 电脑本地模拟移除统一的模拟上限。拖到 125× 时取滑块与币安对应合约、拟开仓名义价值档位的较小值。最右「逐币最高」取该档位上限。旧持仓不追溯修改。逐仓强平缓冲不足仍跳过。
+- 停止机器人后进入「数据源 · 档位 / 快讯」，点「检查数据源」查看 ATUSDT 首档。模拟默认读取币安网页公开档位，该网页接口可能变动或无法访问。可选填单独的币安主网只读 HMAC Key 和 Secret，改用账户签名档位查询。选中只读来源后不会自动改用其他来源。每 5 分钟刷新，过期 15 分钟或缺失就跳过该合约。模拟不计算实际强平。
+- 电脑策略新增增仓突破、均价收复、窄幅放量和快讯共振。均价收复以 20 根 1m 典型价格按成交量加权，要求 5m 和 15m 同向。窄幅放量要求前 8 根 1m 区间不超过 1.2%，突破并放量。增仓突破要求 5m OI 增幅至少 0.3%，快讯共振要求至少 0.2% 且近期标题方向一致。新方案均先按榜单选币，预设参数未做收益验证。
+- 电脑策略可自定义 5m OI 最小增幅，0 表示关闭。只为技术候选查询币安主网连续两个 5m 未平仓量采样，测试网也参考主网，最多每分钟 32 次。增仓本身不代表方向。启用反转离场时，增仓突破、窄幅放量与快讯共振按 5m 趋势反转判断，均价收复按 5m 与 15m 判断。
+- 电脑快讯需提供 AiCoin 开放平台凭据或律动 API Key。点击「本次应用」并在策略内选「拦截逆向」或「同向确认」。使用最近 10 分钟带对应币种代码的标题，按上线、回购、被盗、下架等关键词分类，可能误判或漏判。前者允许中性，后者只允许同向。冲突或启用的数据源异常时不新开仓。快讯不能单独下单。每分钟拉取，可能消耗服务商配额。
+- 数据源凭据仅保留在当前进程，不要复用交易密钥。关闭软件后需重新输入。手机仅支持模拟，不填密钥。手机在线模式读取网页档位，若浏览器限制访问，在电脑「数据源」导出本次档位 JSON，传给自己的手机并在策略页导入，快照自导出起有效 15 分钟。手机离线演练为合成数据，最高 10×。
 - K 线支持片段搜索。先选 UM 或 CM，输入部分名称后按回车或点下拉箭头。多条匹配时手动选择。手机交易页也可搜索。搜索不改变扫描范围。
 - 桌面「逐币最高」按测试网或实盘每户、每个合约和拟开仓名义价值读取杠杆档位，兼容两种接口返回格式。滑块选 20× 时，10× 上限取 10×，75× 上限取 20×。逐币最高分别取 10× 和 75×。不更改已有杠杆偏好、风险预算或名义仓位上限。保证金、止损缓冲或其他检查不通过时跳过。高杠杆可能在止损成交前强平。
-- 本地模拟没有账户档位。电脑可选假定上限，手机可填模拟倍数。模拟不计算实际强平。
 - 「反转离场」默认关闭，可选 15、30、60、120 分钟。达到时长后，突破和回踩策略要求 5m 和 15m 两个周期均反向排列。多仓要求收盘价低于 EMA9 且 EMA9 低于 EMA21，空仓相反。榜单反转改用 5m 反向排列并确认 1m RSI14 多仓低于 50、空仓高于 50。只使用新鲜收盘数据，时间本身不会触发卖出。
 - 电脑启用后覆盖既有受管仓位，暂停开仓时仍执行，按市价退出，可能滑点。旧仓缺少策略编号时采用当前策略，缺少开仓时间时跳过。手机仅应用于新模拟仓，需保持前台。止盈止损独立生效。
 - 电脑「当前持仓」底部横向滚动到右侧查看持仓时长、资金费率、下次结算时间和预计收付。正数预计收取，负数预计支付。按当前标记价格 × 数量 × 资金费率估算，做多取反。仅预估下一次，不计入模拟余额或成交盈亏。行情过期显示 —，实际结算看币安流水。
@@ -276,4 +282,76 @@ def hooks(ui):
     f=row(w)
     button=btn(f,'发送测试消息',test)
     btn(f,'启用本次推送',enable);btn(f,'关闭推送',off)
+    return w
+
+def sources(ui):
+    import queue,threading,time,json,marketintel
+    from tkinter import filedialog
+    if ui.worker or ui.installing:return
+    w=dialog(ui,'数据源 · 模拟档位与快讯')
+    label(w,'默认读取币安网页档位。可选填专用只读密钥，改用账户档位。不要填可交易或提现的密钥。凭据仅保留到退出。')
+    fields={}
+    for name,title in [('币安','币安只读 Key / Secret'),('AiCoin','AiCoin 开放平台 AccessKeyId / AccessSecret'),('律动','律动 BlockBeats API Key')]:
+        label(w,title,GREEN)
+        f=row(w)
+        entries=[]
+        for i in range(1 if name=='律动' else 2):
+            e=ttk.Entry(f,show='*',width=29)
+            e.pack(side='left',padx=4)
+            if name in ui.sources:e.insert(0,ui.sources[name][i])
+            entries.append(e)
+        fields[name]=entries
+    label(w,'快讯授权与币安密钥不同。启用后每分钟请求各来源一次，可能消耗配额。请在策略内选择过滤方式。')
+    info=label(w,'检查数据源可核对 ATUSDT 首档。手机导出仅含合约档位，不含凭据。',GREEN)
+    def values():
+        result={}
+        for name,entries in fields.items():
+            pair=tuple(e.get().strip() for e in entries)
+            if not any(pair):continue
+            if not all(pair):raise ValueError('请补齐 '+name+' 授权')
+            result[name]=pair
+        tokens=[x for v in result.values() for x in v]
+        trading={x for group in ui.accounts.values() for pair in group for x in (pair[0],pair[1].decode(errors='ignore'))}
+        if len(set(tokens))!=len(tokens) or trading.intersection(tokens):raise ValueError('请使用各平台独立凭据，不要复用交易密钥')
+        return result
+    def apply():
+        try:ui.sources=values()
+        except ValueError as e:info.config(text=str(e));return
+        w.destroy()
+    def check(export=False):
+        try:keys=values()
+        except ValueError as e:info.config(text=str(e));return
+        info.config(text='正在查询…')
+        for b in buttons:b.config(state='disabled')
+        q=queue.Queue()
+        def worker():
+            report=[]
+            data=None
+            try:
+                book=marketintel.download(keys.get('币安'))
+                report.append('档位 %d 个 · ATUSDT '%len(book)+(str(book['ATUSDT'][0][2])+'×' if 'ATUSDT' in book else '未知'))
+                data=dict(format='JX-tiers-1',time=int(time.time()*1000),tiers={s:[[str(lo),str(hi),lev,mm] for lo,hi,lev,mm in levels] for s,levels in book.items()})
+            except Exception:report.append('档位不可用，请检查网络或只读授权')
+            if not export:
+                for name in ('AiCoin','律动'):
+                    if name in keys:
+                        try:report.append(name+' '+str(len(marketintel.headlines(name,keys[name])))+' 条')
+                        except Exception:report.append(name+' 快讯不可用')
+            q.put((' · '.join(report),data))
+        def poll():
+            if q.empty():w.after(100,poll);return
+            summary,data=q.get()
+            info.config(text=summary)
+            for b in buttons:b.config(state='normal')
+            if export and data:
+                path=filedialog.asksaveasfilename(parent=w,initialfile='JX-tiers.json',defaultextension='.json')
+                if path:
+                    try:
+                        with open(path,'w',encoding='utf-8') as f:json.dump(data,f)
+                        info.config(text='已导出，本次快照有效 15 分钟。请在手机策略页导入。')
+                    except OSError:info.config(text='导出失败')
+        threading.Thread(target=worker,daemon=True).start()
+        w.after(100,poll)
+    f=row(w)
+    buttons=[btn(f,'检查数据源',check),btn(f,'导出手机档位',lambda:check(True)),btn(f,'本次应用',apply)]
     return w

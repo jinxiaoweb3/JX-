@@ -26,7 +26,7 @@ class Signals(unittest.TestCase):
             self.assertEqual(pulse.metrics(a,rows(d),rows(-d),st.PRESETS[3],-d,-d*8)['side'],d)
             self.assertEqual(pulse.metrics(a,rows(d),rows(-d),st.PRESETS[3],d,d*8)['side'],0)
     def test_invalid(self):
-        for kw in [dict(volume=float('nan')),dict(style=4),dict(top=-1),dict(lookback=0),dict(extreme=80)]:
+        for kw in [dict(volume=float('nan')),dict(style=8),dict(top=-1),dict(lookback=0),dict(extreme=80)]:
             with self.assertRaises(ValueError):st.Rule(**kw)
     def test_board(self):
         raw=[dict(symbol=k,priceChangePercent=v,closeTime=1000) for k,v in zip('ABCDE',[8,-7,15,-9,90])]

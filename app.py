@@ -133,6 +133,7 @@ class App:
         self.root=root
         self.rule=strategies.Rule()
         self.accounts={'demo':[],'live':[]}
+        self.sources={}
         self.channel=alerts.Channel()
         self.early=tk.BooleanVar(value=False)
         self.basis=tk.StringVar(value='标记价')
@@ -142,7 +143,7 @@ class App:
             icon=Path(sys.executable if getattr(sys,'frozen',False) else __file__).parent/'JX.ico'
             try:root.iconbitmap(default=str(icon));root.iconbitmap(str(icon))
             except tk.TclError:pass
-        root.title('JX 自动交易机器人 V3.10.1   |   币安合约全市场扫描')
+        root.title('JX 自动交易机器人 V3.11.0   |   币安合约全市场扫描')
         root.configure(bg=BG)
         root.geometry('1160x800')
         root.minsize(995,680)
@@ -184,7 +185,7 @@ class App:
         roundrect(logo,39,39,13,GREEN)
         logo.create_line(5,21,12,21,16,10,22,29,26,17,29,21,34,21,width=3,fill=BG,joinstyle='round')
         tk.Label(top,text='JX 自动交易机器人',bg=BG,fg=TEXT,font=(FONT,18,'bold')).pack(side='left')
-        tk.Label(top,text='  V3.10.1   ',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
+        tk.Label(top,text='  V3.11.0   ',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
         desktools.btn(top,'添加 API',lambda:desktools.api(self,MODES[self.mode.get()]))
         self.pushbtn=desktools.btn(top,'消息推送',lambda:desktools.hooks(self))
         desktools.btn(top,'更新教程',lambda:desktools.help_page(self))
@@ -301,8 +302,8 @@ class App:
         self.losslimit.insert(0,'1')
         field(line,'反转离场')
         self.exitbox=box(line,['关闭','15 分钟','30 分钟','60 分钟','120 分钟'],10)
-        field(line,'模拟上限 ×')
-        self.capbox=box(line,[125,100,75,50,40,20,10],6)
+        source=btn(line,'数据源 · 档位 / 快讯',lambda:desktools.sources(self))
+        self.settings.append((source,'normal'))
         self.make_trade_view(root,style)
         filters=self.filters=tk.Frame(root,bg=BG)
         filters.pack(fill='x',padx=26,pady=(10,0))
@@ -320,9 +321,9 @@ class App:
         style.configure('Treeview.Heading',background=paint('#29374a'),foreground=TEXT,font=(FONT,10,'bold'),relief='flat')
         style.map('Treeview',background=[('selected',paint('#36526c'))])
         tablebox=panel(self.body,fill='both',expand=True,padx=24,pady=8,pad=8)
-        names=['合约','市场','24h 榜','涨跌 %','收盘价','RSI 14','量比','信号','评分','范围','数据']
+        names=['合约','市场','24h 榜','涨跌 %','收盘价','RSI 14','量比','信号','评分','OI 5m','快讯','范围','数据']
         self.table=ttk.Treeview(tablebox,columns=names,show='headings',height=7)
-        for n,w in zip(names,[128,50,65,75,93,66,60,60,60,75,82]):
+        for n,w in zip(names,[117,47,59,68,85,64,50,59,57,84,60,70,80]):
             self.table.heading(n,text=n)
             self.table.column(n,width=w,minwidth=45,anchor='center')
         scroll=ttk.Scrollbar(tablebox,command=self.table.yview)
@@ -542,7 +543,7 @@ class App:
     def remember(self):
         values=dict(mode=self.mode.get(),margin=self.margin.current(),lev=self.lev.get(),
                     count=self.count.current(),kind=self.kind.current(),slots=self.slots.current(),
-                    exit_minutes=self.config().exit_minutes,paper_cap=int(self.capbox.get()),only=self.only.get(),basis=self.basis.get(),rule=vars(self.rule),early=self.early.get())
+                    exit_minutes=self.config().exit_minutes,only=self.only.get(),basis=self.basis.get(),rule=vars(self.rule),early=self.early.get())
         for key in ('target','daily','budget','losslimit'):
             text=getattr(self,key).get().strip()
             if text and (not text.isascii() or not all(c in '0123456789.eE+-' for c in text)):
@@ -570,7 +571,6 @@ class App:
             self.rulebtn.config(text=strategies.NAMES[self.rule.style])
             self.lev.set(v['lev'])
             self.exitbox.current((0,15,30,60,120).index(v.get('exit_minutes',0)))
-            self.capbox.current((125,100,75,50,40,20,10).index(v.get('paper_cap',125)))
             self.only.set(bool(v.get('only')))
             self.early.set(v.get('early') is True)
             if v.get('basis') in ('标记价','最新价'):self.basis.set(v['basis'])
@@ -600,7 +600,7 @@ class App:
     def config(self):
         return pulse.Settings(['ISOLATED','CROSSED'][self.margin.current()],self.lev.get()%126,
              ['auto','pct','usdt'][self.kind.current()],float(self.target.get().strip() or 0) if self.kind.current() else 0,
-             float(self.daily.get().strip() or 0),int(self.slots.get()),float(self.budget.get()),float(self.losslimit.get()),self.rule,self.early.get(),(0,15,30,60,120)[self.exitbox.current()],int(self.capbox.get()))
+             float(self.daily.get().strip() or 0),int(self.slots.get()),float(self.budget.get()),float(self.losslimit.get()),self.rule,self.early.get(),(0,15,30,60,120)[self.exitbox.current()])
     def inquiry(self):
         if self.worker or self.querying or self.installing:return
         mode=MODES[self.mode.get()]
@@ -644,6 +644,9 @@ class App:
         try: cfg=self.config()
         except ValueError as exc:
             messagebox.showerror('检查风险与止盈参数','请输入有效数字。'+str(exc));return
+        if cfg.rule.news and not any(k in self.sources for k in ('AiCoin','律动')):
+            messagebox.showerror('快讯未授权','请先在「数据源」配置 AiCoin 或律动，或关闭快讯过滤。')
+            return
         n=int(self.count.get())
         keys=[None]*n
         if mode!='paper':
@@ -662,6 +665,8 @@ class App:
         self.snapshot=[]
         self.session=pulse.Session()
         self.session.notice=self.channel.emit
+        if mode=='paper':self.session.tier_keys=self.sources.get('币安')
+        self.session.feeds={k:v for k,v in self.sources.items() if k in ('AiCoin','律动')}
         def job():
             try:pulse.run(mode,keys,self.stop,cfg,lambda files:setattr(self,'files',files),self.session)
             except Exception as e:
@@ -705,7 +710,7 @@ class App:
             side=r.get('side','')
             if query not in r['symbol'].upper() or (self.only.get() and side not in ('1','-1')):continue
             def num(k):return format(float(r[k]),'.2f') if r.get(k) else '—'
-            self.table.insert('','end',values=(r['symbol'],r['market'],label,num('change24'),r.get('close') or '—',num('rsi14_1m'),num('volume_ratio'),{'1':'做多','-1':'做空','0':'观望'}.get(side,'—'),num('score'),'候选' if r['eligible']=='True' else '仅分析',r['status']),tags=(side,))
+            self.table.insert('','end',values=(r['symbol'],r['market'],label,num('change24'),r.get('close') or '—',num('rsi14_1m'),num('volume_ratio'),{'1':'做多','-1':'做空','0':'观望'}.get(side,'—'),num('score'),r.get('oi') or '—',r.get('news') or '—','候选' if r['eligible']=='True' else '仅分析',r.get('filtered') or r['status']),tags=(side,))
     def refresh(self):
         mode=MODES[self.mode.get()]
         states=self.states()

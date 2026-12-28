@@ -10,6 +10,8 @@ class Portfolio(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.folder=Path(temp.name)
         self.api=p.API('paper')
+        self.api.session=p.Session()
+        self.api.session.tiers.snapshot=(p.time.time(),{x:[(0,1000,50,.005)] for x in ('AAA','BBB','CCC')})
         self.api.file=self.folder/'state.json'
         self.api.num=1
         self.api.st=dict(start=50,balance=50,pos=None,losses=0,cool=0)
@@ -30,6 +32,7 @@ class Portfolio(unittest.TestCase):
         p.check(self.api)
         self.assertEqual([v['symbol'] for v in p.holdings(self.api.st)],['BBB'])
         self.assertGreater(self.api.st['balance'],50)
+        self.api.session.mark_cache.clear()
         self.api.mark=lambda _:0.98
         p.check(self.api)
         self.assertFalse(p.holdings(self.api.st))

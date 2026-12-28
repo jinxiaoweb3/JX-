@@ -12,7 +12,7 @@ class UITest(unittest.TestCase):
         ui.margin.current(1);ui.lev.set(126);ui.kind.current(1);ui.target.insert(0,'2');ui.count.current(1)
         assert ui.config()==pulse.Settings('CROSSED',0,'pct',2,0)
         ui.accounts['live'].append(('SAMPLE_PRIVATE_KEY',b'SAMPLE_PRIVATE_SECRET'))
-        for w in [app.desktools.api(ui,'live'),app.desktools.hooks(ui),app.desktools.help_page(ui),app.desktools.help_page(ui,True)]:
+        for w in [app.desktools.api(ui,'live'),app.desktools.hooks(ui),app.desktools.sources(ui),app.ruleui.edit(ui,app.BG,app.CARD,app.TEXT,app.GREEN,app.MUTED,app.FONT),app.desktools.help_page(ui),app.desktools.help_page(ui,True)]:
             win.update_idletasks()
             w.destroy()
         ui.pause()
@@ -78,8 +78,7 @@ class UITest(unittest.TestCase):
         ui.lev.event_generate('<Button-1>',x=212,y=15)
         assert ui.lev.get()==126
         ui.exitbox.current(2)
-        ui.capbox.current(6)
-        assert ui.config().exit_minutes==30 and ui.config().paper_cap==10
+        assert ui.config().exit_minutes==30
         ui.lev.set(15)
         original=ui.config()
         ui.close()

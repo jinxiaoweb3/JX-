@@ -30,6 +30,8 @@ class Desk(unittest.TestCase):
             m=p.API('paper')
             m.st=dict(balance=50,pos=None,losses=0,start=50,cool=0)
             m.file=p.ROOT/'paper.json'
+            m.session=p.Session()
+            m.session.tiers.snapshot=(p.time.time(),{'ABCUSDT':[(0,500,50,.005)]})
             m.num=1
             m.now=lambda:65000
             m.call=lambda *args,**kw:dict(askPrice='.01',bidPrice='.009999')

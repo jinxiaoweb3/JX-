@@ -2,11 +2,15 @@
 from dataclasses import dataclass
 import math
 
-NAMES=('全市场突破','榜单突破','榜单回踩','榜单反转')
+NAMES=('全市场突破','榜单突破','榜单回踩','榜单反转','增仓突破','均价收复','窄幅放量','快讯共振')
 HELP=('5m 与 15m 均线同向，1m 放量突破前 N 根高低点。',
       '涨榜只多、跌榜只空。双周期趋势一致，1m 放量突破前 N 根。',
       '涨榜只多、跌榜只空。双周期趋势一致，1m 收盘重新穿过 EMA9。',
-      '跌榜找多、涨榜找空。1m RSI 从极值区返回，收盘突破前 N 根，5m 同向确认。')
+      '跌榜找多、涨榜找空。1m RSI 从极值区返回，收盘突破前 N 根，5m 同向确认。',
+      '超短线 · 5m 趋势，1m 放量突破，要求 5m 未平仓量增长。',
+      '短线 · 5m 与 15m 趋势同向，1m 收盘穿回 20 根滚动成交量加权均价。',
+      '超短线 · 5m 同向，前 N 根 1m 高低区间不超过 1.2%，放量突破。',
+      '事件 · 近 10 分钟同向快讯 + 5m 增仓 + 5m 趋势 + 1m 放量突破。需配置快讯。')
 @dataclass(frozen=True)
 class Rule:
     style:int=0
@@ -17,14 +21,20 @@ class Rule:
     distance:float=1.5
     extreme:int=30
     direction:int=0
+    oi:float=0
+    news:int=0
     def __post_init__(self):
-        for v,lo,hi in [(self.style,0,3),(self.top,1,200),(self.lookback,1,30),
-                        (self.extreme,10,45),(self.direction,-1,1)]:
+        if self.style in (4,7) and not self.oi:raise ValueError('请设置正数 OI 增幅')
+        if self.style==7 and self.news!=2:raise ValueError('快讯共振需同向确认')
+        for v,lo,hi in [(self.style,0,7),(self.top,1,200),(self.lookback,1,30),
+                        (self.extreme,10,45),(self.direction,-1,1),(self.news,0,2)]:
             if type(v)!=int or not lo<=v<=hi:raise ValueError('整数参数超出范围')
-        for v,lo,hi in [(self.minimum,0,1000),(self.volume,.5,20),(self.distance,.1,5)]:
+        for v,lo,hi in [(self.oi,0,50),(self.minimum,0,1000),(self.volume,.5,20),(self.distance,.1,5)]:
             if type(v) not in (float,int) or not lo<=v<=hi:raise ValueError('数值参数超出范围')
 
-PRESETS=(Rule(),Rule(1,20,5,1.6,8,1.2),Rule(2,30,3,1.1,5,1),Rule(3,15,6,1.5,2,1.5))
+PRESETS=(Rule(),Rule(1,20,5,1.6,8,1.2),Rule(2,30,3,1.1,5,1),Rule(3,15,6,1.5,2,1.5),
+         Rule(4,40,2,1.5,3,1.2,oi=.3),Rule(5,50,2,1.15,5,1),
+         Rule(6,60,1,1.8,8,1.2),Rule(7,100,0,1.4,3,1.5,oi=.2,news=2))
 
 def board(tickers,symbols,now):
     changes={}
@@ -54,7 +64,16 @@ def decide(rule,rank,pct,one,fast,prev_fast,trend5,trend15,ratio,gap):
         if rule.direction and rule.direction!=d:continue
         if rule.style and (rank*d>0)!=(rule.style!=3):continue
         if not d*trend5[0]>d*trend5[1]>d*trend5[2]:continue
-        if rule.style!=3 and not d*trend15[0]>d*trend15[1]>d*trend15[2]:continue
+        if rule.style in (0,1,2,5) and not d*trend15[0]>d*trend15[1]>d*trend15[2]:continue
+        if rule.style==5:
+            def vwap(rows):
+                vol=sum(x[5] for x in rows)
+                return sum((x[2]+x[3]+x[4])*x[5]/3 for x in rows)/vol if vol else math.nan
+            if d*(a[-2]-vwap(one[-21:-1]))<=0<d*(a[-1]-vwap(one[-20:])):return d
+            continue
+        if rule.style==6:
+            band=one[-rule.lookback-1:-1]
+            if max(x[2] for x in band)/min(x[3] for x in band)-1>.012:continue
         if rule.style==2:
             if d*(a[-2]-prev_fast)<=0<d*(a[-1]-fast):return d
             continue
@@ -65,3 +84,10 @@ def decide(rule,rank,pct,one,fast,prev_fast,trend5,trend15,ratio,gap):
             if d==-1 and not old>=100-rule.extreme>new:continue
         return d
     return 0
+
+
+def confirmed(rule,d,oi,vote):
+    if rule.oi and (oi is None or not math.isfinite(oi) or oi<rule.oi):return False
+    if rule.news==2:return vote==d
+    if rule.news==1:return vote in (0,d)
+    return True
