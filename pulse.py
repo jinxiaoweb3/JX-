@@ -180,11 +180,12 @@ class Session:
         with lock:
             item=self.mark_cache.get(s)
             if item and time.monotonic()-item[0]<1:
-                if item[2]:raise Halt(item[2])
+                if item[2]:raise item[2][0](item[2][1])
                 return item[1]
             try:value=api.mark(s)
             except Exception as e:
-                self.mark_cache[s]=(time.monotonic(),None,failure(e))
+                if isinstance(e,(urllib.error.URLError,TimeoutError,ConnectionError,ssl.SSLError,Reject,ValueError,Halt)):
+                    self.mark_cache[s]=(time.monotonic(),None,(Halt if isinstance(e,Halt) else QuoteUnavailable,failure(e)))
                 raise
             self.mark_cache[s]=(time.monotonic(),value,None)
             return value
@@ -194,7 +195,7 @@ class Session:
                 raw=api.call('v2/ticker/price')
                 self.prices={r['symbol']:(float(r['price']),time.time()) for r in raw}
             except Halt:
-                (ROOT/'PAUSE').touch()
+                pause_path(api.mode).touch()
                 logging.error('行情请求限频，已暂停新开仓')
                 return
             except Exception:pass
@@ -255,6 +256,20 @@ def notify(m,kind,p=None,detail=''):
         sink(line+('\n'+detail if detail else ''))
     except Exception:logging.warning('未能生成通知')
 
+def pause_path(mode):
+    return ROOT/('PAUSE.paper' if mode=='paper' else 'PAUSE')
+
+class QuoteUnavailable(Exception):pass
+
+def paper_price(m,s):
+    session=getattr(m,'session',None)
+    try:
+        price=session.paper_mark(m,s) if session else m.mark(s)
+        if not math.isfinite(price) or price<=0:raise ValueError('invalid mark')
+        return price
+    except (urllib.error.URLError,TimeoutError,ConnectionError,ssl.SSLError,Reject,ValueError,QuoteUnavailable) as e:
+        raise QuoteUnavailable(failure(e) if not isinstance(e,QuoteUnavailable) else str(e)) from None
+
 def paper_close(m,p,mark,reason):
     fill=mark*(1-p['d']*.0005)
     change=float(p['q'])*(p['d']*(fill-p['entry'])-.0005*(fill+p['entry']))
@@ -268,9 +283,14 @@ def paper_close(m,p,mark,reason):
 
 def manual(m,tag,expires):
     p=next((x for x in holdings(m.st) if x['tag']==tag),None)
+    if p is None and m.mode=='paper':
+        logging.info('模拟账户 %02d 此仓位已关闭，忽略重复请求',m.num)
+        return False
     if p is None or time.monotonic()>expires:raise Halt('仓位已变化或操作超时')
     if m.mode=='paper':
-        paper_close(m,p,m.mark(p['symbol']),'手动')
+        price=paper_price(m,p['symbol'])
+        if time.monotonic()>expires:raise Halt('手动平仓请求已过期')
+        paper_close(m,p,price,'手动')
         return
     if p['phase']!='protected' or p.get('manual_pending'):raise Halt('状态未确认，请到币安核查')
     row=owned(m,p)
@@ -287,11 +307,16 @@ def manual(m,tag,expires):
 def commands(session,team):
     while not session.commands.empty():
         file,tag,expiry=session.commands.get()
+        m=None
         try:
             m=next(x for x in team if x.file==file)
-            manual(m,tag,expiry)
+            if manual(m,tag,expiry) is False:continue
             logging.info('账户 %d 手动平仓已处理，核对持仓与历史记录',m.num)
         except Exception as e:
+            if m and m.mode=='paper':
+                if not isinstance(e,(QuoteUnavailable,Halt)) or '限频' in str(e):pause_path('paper').touch()
+                logging.warning('模拟账户 %02d 手动平仓未完成 · %s，请核查当前持仓',m.num,str(e) if isinstance(e,QuoteUnavailable) else failure(e))
+                continue
             (ROOT/'PAUSE').touch()
             logging.error('平仓未确认，已暂停开仓，请核查交易所仓位和保护单 %s',failure(e))
         finally:session.pending.discard(tag)
@@ -519,7 +544,13 @@ def save(file,state):
         json.dump(state,h)
         h.flush()
         os.fsync(h.fileno())
-    temp.replace(file)
+    for attempt in range(5):
+        try:
+            temp.replace(file)
+            break
+        except PermissionError:
+            if attempt==4:raise
+            time.sleep(.025*(attempt+1))
 
 def holdings(st):
     return ([st['pos']] if st.get('pos') else [])+st.get('additional',[])
@@ -610,12 +641,18 @@ def monitor(api,st):
     items=holdings(st)
     if not items:return
     if api.mode=='paper':
+        gaps=set()
         for p in items:
-            session=getattr(api,'session',None)
-            mark=session.paper_mark(api,p['symbol']) if session else api.mark(p['symbol'])
+            try:mark=paper_price(api,p['symbol'])
+            except QuoteUnavailable as e:
+                gaps.add(p['symbol'])
+                if p['symbol'] not in getattr(api,'quote_gaps',set()):
+                    logging.warning('模拟账户 %02d · %s 标记价暂不可用 · %s，保留持仓，等待重试',api.num,p['symbol'],e)
+                continue
             update_quote(p,mark)
             if paper_result(p,mark) is not None:
                 paper_close(api,p,mark,'止盈' if p['d']*(mark-float(p['tp']))>=0 else '止损')
+        api.quote_gaps=gaps
         save(api.file,st)
         return
     positions=api.positions()
@@ -729,7 +766,7 @@ def batch(pool,team,fn,stage="操作"):
             mode={'paper':'模拟','demo':'测试网','live':'实盘'}.get(m.mode,'账户')
             tip='模拟状态待核对，未向币安下单' if m.mode=='paper' else '核对持仓、成交、普通挂单及条件单'
             logging.error('%s · 账户 %02d · %s异常 · %s · %s',mode,m.num,stage,failure(e),tip)
-            if stage in ('提交订单','开仓预检','同步余额') or not (ROOT/'PAUSE').exists():
+            if stage in ('提交订单','开仓预检','同步余额') or not pause_path(m.mode).exists():
                 notify(m,stage+'异常',detail=diagnosis(e)+' · '+tip)
             ok=False
     return ok
@@ -758,7 +795,7 @@ def execute(pool,team,proto,cfg,cancel):
         logging.info('未开仓 · 预检后信号过期或已暂停')
         return
     if not batch(pool,team,lambda m:send(m,orders[m]),"提交订单"):
-        (ROOT/'PAUSE').touch()
+        pause_path(team[0].mode).touch()
         notify(team[0],'全组暂停 · 可能部分成交，请逐户核查持仓及保护单')
         logging.error('可能部分成交，已暂停全部新开仓。必须逐户核对，未自动回滚。')
 
@@ -826,7 +863,7 @@ def drive(team,pool,scanner,stop,cfg):
     refresh_at=time.monotonic()+30
     next_watch=0
     sync_trades=0
-    pause=ROOT/'PAUSE'
+    pause=pause_path(api.mode)
     while not stop.is_set():
         commands(scanner.session,team)
         if api.mode!='paper' and time.monotonic()>=sync_trades:
@@ -850,10 +887,21 @@ def drive(team,pool,scanner,stop,cfg):
         scanner.session.feed.watch(p['symbol'] for m in active for p in holdings(m.st))
         if active and time.monotonic()>=next_watch:
             if not batch(pool,active,check,"持仓检查"):
-                if not pause.exists():notify(team[0],'全组暂停 · 持仓管理异常，请立即核查')
+                if not pause.exists():
+                    notify(team[0],'模拟状态异常，已暂停模拟开仓，请核查日志' if api.mode=='paper' else '全组暂停 · 持仓管理异常，请立即核查')
                 pause.touch()
             next_watch=time.monotonic()+(1 if api.mode=='paper' else 4)
             sync_trades=min(sync_trades,time.monotonic()+2) if any(m.st.get("history") and m.st["history"][-1]["net"] is None for m in active) else sync_trades
+        if api.mode=='paper':
+            blocked=any(getattr(m,'quote_gaps',set()).intersection(p['symbol'] for p in holdings(m.st)) for m in active)
+            if blocked!=getattr(scanner.session,'quote_wait',False):
+                scanner.session.quote_wait=blocked
+                text='模拟行情缺失，暂缓新开仓，继续检查其他仓位' if blocked else '模拟行情恢复或缺价仓位已关闭，解除行情等待'
+                logging.info(text)
+                notify(api,text)
+            if blocked:
+                stop.wait(.2)
+                continue
         if scanner.failed and active:
             pause.touch()
             stop.wait(1)

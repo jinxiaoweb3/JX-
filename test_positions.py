@@ -29,7 +29,8 @@ class Positions(unittest.TestCase):
         self.assertEqual(st['pos']['tag'],'other')
         self.assertEqual(st['history'][0]['reason'],'手动')
         self.assertAlmostEqual(st['history'][0]['net'],st['balance']-50)
-        with self.assertRaises(p.Halt):p.manual(m,'p1',time.monotonic()+1)
+        self.assertFalse(p.manual(m,'p1',time.monotonic()+1))
+        self.assertEqual(len(m.st['history']),1)
     def test_market_close(self):
         m=self.m
         m.mode='demo'

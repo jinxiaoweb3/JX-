@@ -18,8 +18,20 @@ class Updates(unittest.TestCase):
         for mode in ['live','demo','paper']:
             f=self.base/(mode+'_test.json')
             f.write_text('{"pos":null,"additional":[{"q":"1"}]}')
-            with self.assertRaises(ValueError):u.stage(self.base,'v3.5.0',print)
-            f.unlink()
+        self.assertIn('实盘 1 笔',u.position_note(self.base))
+        self.assertNotIn('Open positions',(Path(__file__).parent/'Start.bat').read_text(encoding='utf8'))
+        raw=io.BytesIO()
+        with zipfile.ZipFile(raw,'w') as z:
+            z.writestr(u.NAME+'.exe',b'test')
+            z.writestr('version.txt','v3.9.1')
+        raw.seek(0)
+        raw.url='https://github.com/test'
+        raw.headers={}
+        with patch.object(u,'home',return_value=self.base),patch.object(u,'check_login'),patch('urllib.request.urlopen',return_value=raw),patch.object(u,'verify') as verify,patch('subprocess.run'):
+            u.stage(self.base,'v3.9.1',lambda v:None)
+            verify.assert_called_once()
+        self.assertTrue((self.base/'JX-ready').is_dir())
+        self.assertEqual(len(list(self.base.glob('*_test.json'))),3)
     def test_unpack(self):
         file=self.base/'download.zip'
         with zipfile.ZipFile(file,'w') as z:

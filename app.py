@@ -142,7 +142,7 @@ class App:
             icon=Path(sys.executable if getattr(sys,'frozen',False) else __file__).parent/'JX.ico'
             try:root.iconbitmap(default=str(icon));root.iconbitmap(str(icon))
             except tk.TclError:pass
-        root.title('JX 自动交易机器人 V3.8.0   |   币安合约全市场扫描')
+        root.title('JX 自动交易机器人 V3.9.0   |   币安合约全市场扫描')
         root.configure(bg=BG)
         root.geometry('1160x800')
         root.minsize(995,680)
@@ -158,7 +158,7 @@ class App:
         self.only=tk.BooleanVar()
         self.metrics=[tk.StringVar(value='—') for _ in range(5)]
         self.status=tk.StringVar(value='未启动')
-        self.pausefile=BASE/'PAUSE'
+        self.pausefile=pulse.pause_path('paper')
         logging.basicConfig(level=logging.INFO,handlers=[Feed(self.q),logging.FileHandler(BASE/'desktop.log',encoding='utf8')],force=True)
         style=ttk.Style()
         style.theme_use('clam')
@@ -184,7 +184,7 @@ class App:
         roundrect(logo,39,39,13,GREEN)
         logo.create_line(5,21,12,21,16,10,22,29,26,17,29,21,34,21,width=3,fill=BG,joinstyle='round')
         tk.Label(top,text='JX 自动交易机器人',bg=BG,fg=TEXT,font=(FONT,18,'bold')).pack(side='left')
-        tk.Label(top,text='  V3.8.0   ',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
+        tk.Label(top,text='  V3.9.0   ',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
         desktools.btn(top,'添加 API',lambda:desktools.api(self,MODES[self.mode.get()]))
         self.pushbtn=desktools.btn(top,'消息推送',lambda:desktools.hooks(self))
         desktools.btn(top,'更新教程',lambda:desktools.help_page(self))
@@ -568,6 +568,7 @@ class App:
         except (ValueError,KeyError,TypeError,OSError,tk.TclError):
             logging.warning('无法恢复设置，请检查参数后启动')
     def changed(self,*a):
+        self.pausefile=pulse.pause_path(MODES[self.mode.get()])
         if self.tab=="K 线":self.chart.request()
         self.snapshot=[]
         self.session=pulse.Session()
@@ -664,7 +665,7 @@ class App:
     def pause(self):
         if self.pausefile.exists():self.pausefile.unlink()
         else:self.pausefile.touch()
-        self.channel.emit('已暂停新开仓' if self.pausefile.exists() else '已恢复开仓权限')
+        self.channel.emit(('【模拟】' if self.mode.get()=='本地模拟' else self.mode.get())+('已暂停新开仓' if self.pausefile.exists() else '已取消手动暂停，仍须满足冷却及风控'))
         logging.info('已暂停新开仓' if self.pausefile.exists() else '已允许新开仓')
     def halt(self):
         if self.worker and not self.stop.is_set():
@@ -741,7 +742,9 @@ class App:
         label='消息推送' if not self.channel.config else ('推送失败' if '失败' in self.channel.status else '含模拟 ✓' if self.channel.paper else '推送开 ✓')
         if self.pushbtn.title!=label:self.pushbtn.config(text=label)
         self.pausebtn.config(text='恢复开仓' if paused else '暂停开仓')
-        self.status.set('正在查询余额' if self.querying else '只读快照' if self.preview else '已停止' if not self.worker else '正在停止' if self.stop.is_set() else self.mode.get()+(' · 已暂停开仓' if paused else ' · 运行中'))
+        wait=max([0]+[int(s.get('cool',0)-time.time()+.999) for s in self.snapshot])
+        info='已暂停开仓' if paused else '等待行情' if getattr(self.session,'quote_wait',False) else f'冷却 {wait//60:02d}:{wait%60:02d}' if wait else '运行中'
+        self.status.set('正在查询余额' if self.querying else '只读快照' if self.preview else '已停止' if not self.worker else '正在停止' if self.stop.is_set() else self.mode.get()+' · '+info)
         try:self.refresh()
         except (OSError,ValueError,KeyError,IndexError):pass
         while not self.q.empty():

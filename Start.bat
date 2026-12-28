@@ -4,8 +4,8 @@ cd /d "%~dp0"
 chcp 65001 >nul
 set PYTHONUTF8=1
 if exist "JX-ready" (
- powershell.exe -NoProfile -NonInteractive -Command "& { $ErrorActionPreference='Stop'; $p=Join-Path $env:LOCALAPPDATA 'Pulse50Group'; if(Test-Path $p){$lock=[IO.File]::Open((Join-Path $p 'window.lock'),'OpenOrCreate','ReadWrite','None'); Get-ChildItem -Path $p -Filter '*.json' | Where-Object {$_.Name -match '^(live|demo|paper)'} | ForEach-Object { $state=Get-Content -Raw -Encoding UTF8 $_.FullName | ConvertFrom-Json; if($state.pos -or $state.additional){throw 'Open positions'} }}; $old='JX-backup-'+(Get-Date -Format yyyyMMddHHmmss); if(Test-Path JX-current){Rename-Item JX-current $old}; try { Rename-Item JX-ready JX-current; $proc=Start-Process -FilePath '.\JX-current\JX 自动交易机器人.exe' -ArgumentList '--jx-check' -Wait -PassThru; if($proc.ExitCode -ne 0){throw 'Startup test failed'} } catch { if(Test-Path JX-current){Rename-Item JX-current ('JX-failed-'+$old)}; if(Test-Path $old){Rename-Item $old JX-current}; throw } }"
- if errorlevel 1 echo 更新未完成，请检查是否已关闭程序及所有仓位。继续加载原版本。
+ powershell.exe -NoProfile -NonInteractive -Command "& { $ErrorActionPreference='Stop'; $p=Join-Path $env:LOCALAPPDATA 'Pulse50Group'; if(Test-Path $p){$lock=[IO.File]::Open((Join-Path $p 'window.lock'),'OpenOrCreate','ReadWrite','None') }; Write-Host '升级不会平仓，请用币安 App 核对仓位与保护单。'; $old='JX-backup-'+(Get-Date -Format yyyyMMddHHmmss); if(Test-Path JX-current){Rename-Item JX-current $old}; try { Rename-Item JX-ready JX-current; $proc=Start-Process -FilePath '.\JX-current\JX 自动交易机器人.exe' -ArgumentList '--jx-check' -Wait -PassThru; if($proc.ExitCode -ne 0){throw 'Startup test failed'} } catch { if(Test-Path JX-current){Rename-Item JX-current ('JX-failed-'+$old)}; if(Test-Path $old){Rename-Item $old JX-current}; throw } }"
+ if errorlevel 1 echo 更新未完成，请检查程序是否已关闭及更新包是否完整。继续加载原版本。
 )
 if exist "JX-current\JX 自动交易机器人.exe" (
  start "" "JX-current\JX 自动交易机器人.exe"

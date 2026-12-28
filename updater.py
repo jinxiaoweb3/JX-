@@ -2,7 +2,7 @@
 from pathlib import Path
 import os,sys,json,re,urllib.request,urllib.error,urllib.parse,subprocess,zipfile,tempfile,shutil,threading
 NAME='JX 自动交易机器人'
-VERSION='3.8.0'
+VERSION='3.9.0'
 REPO='jinxiaoweb3/JX-'
 API='https://api.github.com/repos/'+REPO
 TAG=re.compile(r'v([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})')
@@ -25,12 +25,20 @@ def latest():
     if not any(a['name']=='JX-Windows.zip' for a in data.get('assets',[])):raise ValueError('新版本缺少 JX-Windows.zip')
     return tag,(data.get('body') or '无版本说明')[:800]
 
-def idle(base):
-    for prefix in ('live','demo','paper'):
-        for f in base.glob(prefix+'*.json'):
-            s=json.loads(f.read_text(encoding='utf-8'))
-            if s.get('pos') or s.get('additional'):return False
-    return True
+def position_note(base):
+    # This summary is informational only. Missing or unreadable data must not block updates.
+    lines=[]
+    for prefix,name in [('paper','本地模拟'),('demo','测试网'),('live','实盘')]:
+        try:
+            n=0
+            for file in base.glob(prefix+'*.json'):
+                state=json.loads(file.read_text(encoding='utf8'))
+                n+=int(bool(state.get('pos')))+len(state.get('additional') or [])
+            if n:lines.append(f'{name} {n} 笔')
+        except (ValueError,TypeError,AttributeError,OSError):lines.append(name+' 状态未知')
+    return ('本地持仓记录（非交易所实时查询） · '+'，'.join(lines)+'\n' if lines else '')+(
+        '更新不会自动平仓、撤单或删除记录。重启期间机器人不管理持仓，模拟止盈止损也会中断。'
+        '请在币安 App 或对应测试网核对仓位、挂单和保护单。升级后需手动启动机器人。')
 
 def cli_candidates():
     # Only explicit local paths. Never look up a bare command in the current directory.
@@ -106,8 +114,19 @@ def home():
     if root.name==NAME and root.parent.name=='dist':return root.parent.parent
     return root
 
+def refresh_launcher(root,out):
+    # A pre-3.9 root launcher can survive many JX-current upgrades.
+    import hashlib
+    old=root/'Start.bat'
+    if not old.is_file() or old.is_symlink():return
+    if hashlib.sha256(old.read_bytes().replace(b'\r\n',b'\n')).hexdigest()!='1f305f683838855c10f9876df44a1944879cde73eeda7f0ddf4bb8d1c4692a3d':return
+    replacement=out/'Start.bat'
+    if not replacement.is_file():raise ValueError('更新包缺少启动器')
+    temp=out.parent/'launcher.tmp'
+    shutil.copyfile(replacement,temp)
+    temp.replace(old)
+
 def stage(base,tag,notify,cli=None):
-    if not idle(base):raise ValueError('检测到未平仓记录，请先核查所有账户')
     version(tag)
     root=home()
     target=root/'JX-ready'
@@ -132,9 +151,9 @@ def stage(base,tag,notify,cli=None):
         verify(path,tag,cli)
         out=Path(tmp)/'new'
         unpack(path,out,tag)
-        if not idle(base):raise ValueError('账户状态变化，已取消')
         notify('正在自检')
         subprocess.run([str(out/(NAME+'.exe')),'--jx-check'],timeout=45,check=True,cwd=out)
+        refresh_launcher(root,out)
         out.rename(target)
 
 def install_ui(app,button):
@@ -176,8 +195,10 @@ def install_ui(app,button):
             return
         tag,notes=payload
         button.config(text='新版 '+tag)
-        if app.worker or app.querying or app.closing:return
-        if not messagebox.askyesno('发现新版本 '+tag,notes+'\n\n请确认所有账户空仓且无挂单。下载并验证新版？'):return
+        if app.worker or app.querying or app.closing:
+            if not auto and not app.closing:messagebox.showinfo(NAME,position_note(app.pausefile.parent)+'\n请先停止运行并等待查询结束，再点检查更新。有仓也可升级。')
+            return
+        if not messagebox.askyesno('发现新版本 '+tag,notes+'\n\n'+position_note(app.pausefile.parent)+'\n\n下载并验证新版？'):return
         if app.worker or app.querying or app.closing:return
         cli=remembered_cli(app.pausefile.parent) or select_cli()
         if not cli or app.worker or app.querying or app.closing:return
