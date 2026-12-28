@@ -82,13 +82,13 @@ class Chart:
         now=time.monotonic()
         if key!=self.active:
             self.stop.set()
+            if not key:self.rows=[]
             self.active=key
             self.gen+=1
             self.due=self.last=self.event=0
             self.pending=queue.Queue(80)
             self.stop=threading.Event()
             if key:
-                self.rows=[]
                 self.draw()
                 self.status.set('连接中…')
                 threading.Thread(target=livechart.stream,args=(key,self.stop,self.pending),daemon=True).start()

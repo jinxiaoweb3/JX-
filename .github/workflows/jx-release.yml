@@ -15,7 +15,7 @@ jobs:
   prepare:
     if: >-
       github.repository == 'jinxiaoweb3/JX-' && github.event_name == 'push' &&
-      github.ref == 'refs/heads/main' && github.event.before == '4fe8b03b066480095cad005b7d210be666428a68' &&
+      github.ref == 'refs/heads/main' && github.event.before == 'e403b5eb023d2c53dee139473f00818b1f217266' &&
       github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     permissions:
@@ -26,14 +26,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/v3.6.0 -f sha="$GITHUB_SHA"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/v3.6.1 -f sha="$GITHUB_SHA"
           sleep 5
-          gh workflow run jx-release.yml --repo "$GITHUB_REPOSITORY" --ref v3.6.0 -f origin="$GITHUB_RUN_ID"
+          gh workflow run jx-release.yml --repo "$GITHUB_REPOSITORY" --ref v3.6.1 -f origin="$GITHUB_RUN_ID"
   package:
     if: >-
       github.repository == 'jinxiaoweb3/JX-' && github.ref_type == 'tag' &&
       ((github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) ||
-       (github.event_name == 'workflow_dispatch' && github.ref_name == 'v3.6.0' &&
+       (github.event_name == 'workflow_dispatch' && github.ref_name == 'v3.6.1' &&
         github.actor == 'github-actions[bot]' && github.triggering_actor == github.actor))
     timeout-minutes: 15
     env:
@@ -67,13 +67,15 @@ jobs:
           python-version: '3.13'
       - name: Check version
         run: python -c "import updater,os;assert 'v'+updater.VERSION==os.environ['RELEASE_TAG']"
+      - name: Install Windows shell bindings
+        run: python -m pip install "pywin32>=310,<400"
       - name: Test
         run: python -m unittest -q
       - name: Build desktop
         run: |
           python -m pip install "pyinstaller>=6.14,<7" "websockets==15.0.1"
           if ($LASTEXITCODE) {exit 1}
-          python -m PyInstaller --noconfirm --clean --windowed --icon JX.ico --onedir --name "JX 自动交易机器人" app.py
+          python -m PyInstaller --noconfirm --clean --windowed --hidden-import win32com.shell.shell --icon JX.ico --onedir --name "JX 自动交易机器人" app.py
           if ($LASTEXITCODE) {exit 1}
           $dir='dist/JX 自动交易机器人'
           Copy-Item 'JX.ico','Start.bat','使用说明.txt','CHANGELOG.md' -Destination $dir

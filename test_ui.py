@@ -30,6 +30,7 @@ class UITest(unittest.TestCase):
             ui.open_chart(SimpleNamespace(widget=ui.table,keysym='Return'))
             assert ui.chart.key==('BTCUSD_PERP','CM','1m',False)
             ui.chart.busy=True
+            win.update()
             from test_stream import series
             ui.chart.rows=series(1,1200)
             win.update()

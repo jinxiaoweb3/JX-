@@ -132,7 +132,7 @@ class App:
             icon=Path(sys.executable if getattr(sys,'frozen',False) else __file__).parent/'JX.ico'
             try:root.iconbitmap(str(icon))
             except tk.TclError:pass
-        root.title('JX 自动交易机器人 V3.6.0   |   币安合约全市场扫描')
+        root.title('JX 自动交易机器人 V3.6.1   |   币安合约全市场扫描')
         root.configure(bg=BG)
         root.geometry('1160x800')
         root.minsize(995,680)
@@ -174,7 +174,7 @@ class App:
         roundrect(logo,39,39,13,GREEN)
         logo.create_line(5,21,12,21,16,10,22,29,26,17,29,21,34,21,width=3,fill=BG,joinstyle='round')
         tk.Label(top,text='JX 自动交易机器人',bg=BG,fg=TEXT,font=(FONT,18,'bold')).pack(side='left')
-        tk.Label(top,text='   /   V3.6.0   ·   合约工作台    ·    1m   5m   15m',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
+        tk.Label(top,text='   /   V3.6.1   ·   合约工作台    ·    1m   5m   15m',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
         tk.Label(top,textvariable=self.status,bg=BG,fg=GREEN,font=(FONT,11,'bold')).pack(side='right')
         cards=tk.Frame(root,bg=BG)
         cards.pack(fill='x',padx=20,pady=(0,10))
