@@ -142,7 +142,7 @@ class App:
             icon=Path(sys.executable if getattr(sys,'frozen',False) else __file__).parent/'JX.ico'
             try:root.iconbitmap(default=str(icon));root.iconbitmap(str(icon))
             except tk.TclError:pass
-        root.title('JX 自动交易机器人 V3.9.0   |   币安合约全市场扫描')
+        root.title('JX 自动交易机器人 V3.10.0   |   币安合约全市场扫描')
         root.configure(bg=BG)
         root.geometry('1160x800')
         root.minsize(995,680)
@@ -184,7 +184,7 @@ class App:
         roundrect(logo,39,39,13,GREEN)
         logo.create_line(5,21,12,21,16,10,22,29,26,17,29,21,34,21,width=3,fill=BG,joinstyle='round')
         tk.Label(top,text='JX 自动交易机器人',bg=BG,fg=TEXT,font=(FONT,18,'bold')).pack(side='left')
-        tk.Label(top,text='  V3.9.0   ',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
+        tk.Label(top,text='  V3.10.0   ',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
         desktools.btn(top,'添加 API',lambda:desktools.api(self,MODES[self.mode.get()]))
         self.pushbtn=desktools.btn(top,'消息推送',lambda:desktools.hooks(self))
         desktools.btn(top,'更新教程',lambda:desktools.help_page(self))
@@ -260,7 +260,9 @@ class App:
         self.mult=tk.StringVar(value='3×')
         tk.Label(line,textvariable=self.mult,width=6,bg=CARD,fg=GREEN,font=(FONT,10)).pack(side='left')
         self.lev.set(3)
-        field(line,'右端为最高')
+        highest=desktools.Capsule(line,'逐币最高',lambda:self.lev.set(126),width=82)
+        highest.pack(side='left')
+        self.settings.append((highest,'normal'))
         field(line,'  同步账户数')
         self.count=box(line,list(range(1,11)),4)
         self.count.bind('<<ComboboxSelected>>',self.changed)
@@ -297,7 +299,10 @@ class App:
         field(line,'每日亏损预算 U')
         self.losslimit=entry(line,7)
         self.losslimit.insert(0,'1')
-        field(line,'同合约不加仓 · 关闭自动保存')
+        field(line,'反转离场')
+        self.exitbox=box(line,['关闭','15 分钟','30 分钟','60 分钟','120 分钟'],10)
+        field(line,'模拟上限 ×')
+        self.capbox=box(line,[125,100,75,50,40,20,10],6)
         self.make_trade_view(root,style)
         filters=self.filters=tk.Frame(root,bg=BG)
         filters.pack(fill='x',padx=26,pady=(10,0))
@@ -382,7 +387,7 @@ class App:
         self.body=tk.Frame(parent,bg=BG)
         self.body.pack(fill='both',expand=True)
         for tab,cols,widths in [
-          ('当前持仓','账户 合约 方向 开仓均价 最新价 标记价 持仓量 初始保证金 浮盈亏(U) 收益率 止盈价 止损价',[45,104,60,90,85,85,75,92,90,78,85,85]),
+          ('当前持仓','账户 合约 方向 开仓均价 最新价 标记价 持仓量 初始保证金 浮盈亏(U) 收益率 止盈价 止损价 持仓时长 资金费率 预计收付(U) 下次结算',[45,104,64,90,85,85,75,92,90,78,85,85,85,96,108,125]),
           ('成交历史','账户 合约 方向 开仓时间 平仓时间 开仓均价 平仓均价 成交量 净盈亏(U) 类型',[44,111,52,136,136,94,94,81,90,80])]:
             wrap=panel(self.body,fill='both',expand=True,padx=24,pady=7,pad=8)
             self.pages[tab]=wrap.master
@@ -502,9 +507,13 @@ class App:
                 margin=p.get('margin_used',float(p['q'])*p['entry']/p['lev'])
                 side=('多' if p['d']==1 else '空')+str(p['lev'])+'×'
                 if tag in self.session.pending or p.get('manual_pending'):side='核对中'
+                held=max(0,int(now-p['opened'])) if p.get('opened') else None
+                duration='%02d:%02d:%02d'%(held//3600,held//60%60,held%60) if held is not None else '—'
+                est=pulse.funding_estimate(p,self.session.funding.get(p['symbol']),now+getattr(self.session,'clock',0)) if self.worker else None
+                funding=(f'{est[0]:+.5%}',f'{est[1]:+.6f}',time.strftime('%m-%d %H:%M',time.localtime(est[2]))) if est else ('—','—','—')
                 values=(f'{i:02d}',p['symbol'],side,price(p['entry']),price(last),
                     price(mark),p['q'],f'{margin:.4f}',f'{pnl:+.4f}' if pnl is not None else '—',
-                    f"{roe:+.2f}%" if roe is not None else '—',price(p['tp']),price(p['sl']))
+                    f"{roe:+.2f}%" if roe is not None else '—',price(p['tp']),price(p['sl']),duration,*funding)
                 if not current.exists(tag):current.insert('','end',iid=tag)
                 current.item(tag,values=values,tags=(shade(pnl),))
         for tag in current.get_children():
@@ -533,7 +542,7 @@ class App:
     def remember(self):
         values=dict(mode=self.mode.get(),margin=self.margin.current(),lev=self.lev.get(),
                     count=self.count.current(),kind=self.kind.current(),slots=self.slots.current(),
-                    only=self.only.get(),basis=self.basis.get(),rule=vars(self.rule),early=self.early.get())
+                    exit_minutes=self.config().exit_minutes,paper_cap=int(self.capbox.get()),only=self.only.get(),basis=self.basis.get(),rule=vars(self.rule),early=self.early.get())
         for key in ('target','daily','budget','losslimit'):
             text=getattr(self,key).get().strip()
             if text and (not text.isascii() or not all(c in '0123456789.eE+-' for c in text)):
@@ -560,6 +569,8 @@ class App:
             self.rule=strategies.Rule(**v.get('rule',{}))
             self.rulebtn.config(text=strategies.NAMES[self.rule.style])
             self.lev.set(v['lev'])
+            self.exitbox.current((0,15,30,60,120).index(v.get('exit_minutes',0)))
+            self.capbox.current((125,100,75,50,40,20,10).index(v.get('paper_cap',125)))
             self.only.set(bool(v.get('only')))
             self.early.set(v.get('early') is True)
             if v.get('basis') in ('标记价','最新价'):self.basis.set(v['basis'])
@@ -589,7 +600,7 @@ class App:
     def config(self):
         return pulse.Settings(['ISOLATED','CROSSED'][self.margin.current()],self.lev.get()%126,
              ['auto','pct','usdt'][self.kind.current()],float(self.target.get().strip() or 0) if self.kind.current() else 0,
-             float(self.daily.get().strip() or 0),int(self.slots.get()),float(self.budget.get()),float(self.losslimit.get()),self.rule,self.early.get())
+             float(self.daily.get().strip() or 0),int(self.slots.get()),float(self.budget.get()),float(self.losslimit.get()),self.rule,self.early.get(),(0,15,30,60,120)[self.exitbox.current()],int(self.capbox.get()))
     def inquiry(self):
         if self.worker or self.querying or self.installing:return
         mode=MODES[self.mode.get()]
@@ -613,7 +624,7 @@ class App:
             finally:keys.clear()
         threading.Thread(target=query,daemon=True).start()
     def demo(self):
-        try:out=pulse.rehearsal()
+        try:out=pulse.rehearsal()+pulse.rehearsal_checks()
         except Exception:
             messagebox.showerror('模拟自检','未通过，请检查程序版本');return
         messagebox.showinfo('离线自检通过','合成行情 · 独立测试，未动用任何账户\n\n'+'\n'.join(out)+'\n\n仅验证代码路径，不代表策略回测收益。')
@@ -640,6 +651,7 @@ class App:
             if len(keys)!=n:
                 desktools.api(self,mode)
                 return
+            if cfg.exit_minutes and not messagebox.askyesno('确认反转离场',f'持仓达到 {cfg.exit_minutes} 分钟且收盘趋势反转时，将自动市价平仓。包含已持有的受管仓位，暂停开仓期间仍执行。确定启用？'):return
             if mode=='live':
                 if not messagebox.askyesno('实盘风险与免责声明',desktools.DISCLAIMER+'\n\n已阅读并同意继续？'):return
                 hint=("边扫边开，未等完整市场排名。 " if cfg.early else "")+f"策略 {strategies.NAMES[cfg.rule.style]}，将自动交易 {n} 个真实账户，{self.margin.get()}，杠杆 {self.mult.get()}。每户最多 {cfg.slots} 仓，单笔预算 {cfg.budget} U，日预算 {cfg.day_limit} U。全仓可能损失共享余额。\n无法保证同时成交。仅限已授权账户，输入 LIVE-50 确认。"

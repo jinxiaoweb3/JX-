@@ -139,7 +139,7 @@ def metrics(one,five,quarter,rule=strat.Rule(),rank=0,pct=0):
     score=min(ratio,5)+100*(abs(b9/b21-1)+abs(c9/c21-1))
     side=strat.decide(rule,rank,pct,one,fast,ema(a[:-1],9),(b[-1],b9,b21),(c[-1],c9,c21),ratio,gap)
     return dict(close=a[-1],ema9_1m=fast,rsi14_1m=rsi,volume_ratio=ratio,
-                ema9_5m=b9,ema21_5m=b21,atr14_5m=atr,ema9_15m=c9,ema21_15m=c21,
+                close_5m=b[-1],close_15m=c[-1],ema9_5m=b9,ema21_5m=b21,atr14_5m=atr,ema9_15m=c9,ema21_15m=c21,
                 score=score,side=side,gap=gap)
 
 def signal(*args):
@@ -170,6 +170,8 @@ class Session:
         self.pending=set()
         self.feed=quotes.Quotes()
         self.mark_cache={}
+        self.signals={}
+        self.funding={}
         self.mark_lock=threading.Lock()
         self.symbol_locks={}
     def paper_mark(self,api,s):
@@ -190,6 +192,7 @@ class Session:
             self.mark_cache[s]=(time.monotonic(),value,None)
             return value
     def prices_loop(self,api,stop):
+        due=0
         while not stop.is_set():
             try:
                 raw=api.call('v2/ticker/price')
@@ -199,7 +202,27 @@ class Session:
                 logging.error('行情请求限频，已暂停新开仓')
                 return
             except Exception:pass
+            if self.feed.wanted and time.monotonic()>=due:
+                due=time.monotonic()+20
+                try:
+                    data=api.call('premiumIndex')
+                    self.funding={x['symbol']:x for x in data if x.get('symbol') in self.feed.wanted}
+                    self.clock=api.now()/1000-time.time()
+                except Halt:
+                    pause_path(api.mode).touch()
+                    logging.error('资金费率请求限频，已暂停新开仓')
+                    return
+                except Exception:pass
             stop.wait(5)
+
+def funding_estimate(p,row,now):
+    try:
+        if not row or row['symbol']!=p['symbol'] or not -2<=now-int(row['time'])/1000<45:return None
+        mark,rate,due=float(row['markPrice']),float(row['lastFundingRate']),int(row['nextFundingTime'])/1000
+        value=-p['d']*float(p['q'])*mark*rate
+        if due>now and mark>0 and math.isfinite(value):return rate,value,due
+    except (TypeError,ValueError,KeyError,OverflowError):pass
+    return None
 
 def summary(events):
     done=[v['net'] for v in events if v.get('net') is not None]
@@ -281,7 +304,7 @@ def paper_close(m,p,mark,reason):
     save(m.file,st)
     notify(m,reason+"平仓",p,f"平仓价 {fill:.8g} · 净盈亏 {change:+.4f} U")
 
-def manual(m,tag,expires):
+def manual(m,tag,expires,reason='手动'):
     p=next((x for x in holdings(m.st) if x['tag']==tag),None)
     if p is None and m.mode=='paper':
         logging.info('模拟账户 %02d 此仓位已关闭，忽略重复请求',m.num)
@@ -290,12 +313,14 @@ def manual(m,tag,expires):
     if m.mode=='paper':
         price=paper_price(m,p['symbol'])
         if time.monotonic()>expires:raise Halt('手动平仓请求已过期')
-        paper_close(m,p,price,'手动')
+        paper_close(m,p,price,reason)
         return
     if p['phase']!='protected' or p.get('manual_pending'):raise Halt('状态未确认，请到币安核查')
     row=owned(m,p)
     if not row or abs(D(row['positionAmt']))!=D(p['q']) or time.monotonic()>expires:raise Halt('交易所仓位变化或超时')
+    if reason!='手动' and m.shutdown.is_set():return False
     p['manual_pending']=True
+    p['exit_reason']=reason
     save(m.file,m.st)
     response=m.auth('order','POST',**params(p,True),type='MARKET',quantity=p['q'],
                     newOrderRespType='RESULT',newClientOrderId=p['tag']+'manual')
@@ -372,6 +397,8 @@ class Scanner:
             row.update(rank=rank,change24=pct if rank else '',strategy=strat.NAMES[self.rule.style])
             row.update(metrics(one,*longer,self.rule,rank,pct))
             if one[-1][5]<=0: row['side']=0
+            elif row['eligible'] and hasattr(self,'session'):
+                self.session.signals[s]=row
         except Halt:
             self.stop.set()
             raise
@@ -571,7 +598,7 @@ def risk(st,cfg=None):
 def settle(st,balance):
     pnl=balance-st['balance']
     st.update(balance=balance,losses=st['losses']+1 if pnl<0 else 0,
-              pos=None,cool=time.time()+900)
+              pos=None,cool=time.time()+60)
     logging.info('平仓 %+.4f U | 余额 %.4f U',pnl,balance)
 
 def paper_result(p,mark):
@@ -683,14 +710,14 @@ def monitor(api,st):
         balance,free=api.balance()
         remaining=[p for p in items if p not in closed]
         for p in closed:
-            rec=trade_record(p,None,None,'手动' if p.get('exit_id') else '已平仓')
+            rec=trade_record(p,None,None,p.get('exit_reason','手动') if p.get('exit_id') else '已平仓')
             append_record(st,rec)
         settle(st,balance)
         store_positions(st,remaining)
         st.update(wallet=balance,free=free,updated=time.time())
         save(api.file,st)
         for item in closed:
-            notify(api,'手动平仓' if item.get('exit_id') else '已平仓',item,'成交明细请在币安核对')
+            notify(api,item.get('exit_reason','手动')+'平仓' if item.get('exit_id') else '已平仓',item,'成交明细请在币安核对')
     save(api.file,st)
     if failures:raise Halt('请核查仓位和保护单 '+','.join(failures))
 
@@ -707,7 +734,11 @@ class Settings:
     day_limit:float=1.
     rule:strat.Rule=strat.Rule()
     early:bool=False
+    exit_minutes:int=0
+    paper_cap:int=125
     def __post_init__(self):
+        if self.exit_minutes not in (0,15,30,60,120):raise ValueError('离场时间无效')
+        if self.paper_cap not in (10,20,40,50,75,100,125):raise ValueError('模拟杠杆上限无效')
         if type(self.slots)!=int or not 1<=self.slots<=10:raise ValueError('持仓上限应为 1 至 10')
         if not (0<self.budget<=self.day_limit and math.isfinite(self.day_limit)):raise ValueError('需满足 0 < 单笔风险 ≤ 每日亏损预算')
         if self.margin not in ('ISOLATED','CROSSED') or type(self.lev)!=int or not 0<=self.lev<=125:raise ValueError('倍数或仓位无效')
@@ -733,7 +764,7 @@ def configure(api,p,cfg):
     held=holdings(api.st)
     if len(held)>=cfg.slots or any(t['symbol']==p['symbol'] for t in held):raise Halt('已达持仓上限或重复合约')
     free=api.st['balance']-sum(float(t['q'])*t['entry']*(1/t['lev']+.003) for t in held)
-    lev,mm=cfg.lev or 125,.005
+    lev,mm=min(cfg.lev or cfg.paper_cap,cfg.paper_cap),.005
     if api.mode!='paper':
         api.sync()
         api.clean()
@@ -741,11 +772,16 @@ def configure(api,p,cfg):
         if abs(api.st['balance']-balance)>.01:raise Halt('账户余额发生变化')
         amount=D(p['q'])*D(str(p['entry']))
         rows=api.auth('leverageBracket',symbol=p['symbol'])
-        b=next(b for x in rows if x['symbol']==p['symbol'] for b in x['brackets']
-               if D(str(b['notionalFloor']))<=amount<D(str(b['notionalCap'])))
+        if isinstance(rows,dict):rows=[rows]
+        matches=[b for x in rows if x['symbol']==p['symbol'] for b in x['brackets']
+                 if D(str(b['notionalFloor']))<=amount<D(str(b['notionalCap']))]
+        if len(matches)!=1:raise Halt('无法确定唯一杠杆档位')
+        b=matches[0]
         maximum=int(b['initialLeverage'])
         lev=min(cfg.lev or maximum,maximum)
         mm=float(b['maintMarginRatio'])
+        if maximum<1 or not 0<=mm<1:raise Halt('杠杆档位异常')
+        logging.info('%s · 账户 %02d · 档位上限 %d× · 采用 %d×',p['symbol'],getattr(api,'num',0),maximum,lev)
     p.update(margin=cfg.margin,lev=lev)
     if free<float(p['q'])*p['entry']*(1/lev+.003):raise Halt('可用保证金不足')
     if cfg.margin=='ISOLATED' and abs(float(p['sl'])/p['entry']-1)+mm+.003>=1/lev:
@@ -773,6 +809,7 @@ def batch(pool,team,fn,stage="操作"):
 
 def send(m,p):
     p['opened']=time.time()
+    p['style']=getattr(m,'style',0)
     store_positions(m.st,holdings(m.st)+[p])
     save(m.file,m.st)
     if m.mode!='paper':enter(m,p,True)
@@ -799,8 +836,35 @@ def execute(pool,team,proto,cfg,cancel):
         notify(team[0],'全组暂停 · 可能部分成交，请逐户核查持仓及保护单')
         logging.error('可能部分成交，已暂停全部新开仓。必须逐户核对，未自动回滚。')
 
+def exit_signal(p,row,minutes,style,now,server_ms):
+    if not minutes or not row or not p.get('opened') or now-p['opened']<60*minutes:return False
+    if row.get('symbol')!=p['symbol'] or row.get('status')!='ok' or not row.get('eligible'):return False
+    if not 0<=server_ms-row['end_ms']<55000 or row['end_ms']<=p['opened']*1000:return False
+    d=p['d']
+    def reversed_trend(n):
+        return d*row['close_'+n]<d*row['ema9_'+n]<d*row['ema21_'+n]
+    if not reversed_trend('5m'):return False
+    if style==3:return d*(row['rsi14_1m']-50)<0
+    return reversed_trend('15m')
+
 def check(m):
     monitor(m,m.st)
+    if getattr(m,'exit_minutes',0) and not m.shutdown.is_set():
+        for pos in holdings(m.st):
+            symbol=pos['symbol']
+            if pos['tag'] in m.session.pending or symbol in getattr(m,'quote_gaps',()):continue
+            row=m.session.signals.get(symbol)
+            if not exit_signal(pos,row,m.exit_minutes,pos.get('style',m.style),time.time(),m.now()):continue
+            if m.shutdown.is_set():break
+            logging.info('账户 %02d · %s 达到 %d 分钟且趋势反向，申请策略平仓',m.num,symbol,m.exit_minutes)
+            try:
+                remaining=(row['end_ms']+55000-m.now())/1000
+                if remaining<=0:continue
+                manual(m,pos['tag'],time.monotonic()+min(10,remaining),'趋势反转')
+            except QuoteUnavailable:
+                if m.mode!='paper':raise
+                m.quote_gaps.add(symbol)
+            break
     if not m.st['pos']:save(m.file,m.st)
 
 def run(mode,keys=None,stop=None,cfg=None,report=None,session=None):
@@ -812,6 +876,9 @@ def run(mode,keys=None,stop=None,cfg=None,report=None,session=None):
         for i,k in enumerate(keys,1):
             m=API(mode,k)
             m.num=i
+            m.exit_minutes=(cfg or Settings()).exit_minutes
+            m.style=(cfg or Settings()).rule.style
+            m.shutdown=stop
             m.notice=getattr(session,'notice',None)
             m.sync()
             if mode=='paper':b,alias=LIMIT,'paper'+str(i)
@@ -823,7 +890,11 @@ def run(mode,keys=None,stop=None,cfg=None,report=None,session=None):
             ident=hashlib.sha256(alias.encode()).hexdigest()[:20]
             m.file=ROOT/(mode+'_'+ident+'.json')
             if any(m.file==x.file for x in team):raise Halt('同一账户不能重复加入')
-            if m.file.exists():m.st=json.loads(m.file.read_text())
+            if m.file.exists():
+                m.st=json.loads(m.file.read_text())
+                if m.st.get('history') and m.st['cool']>time.time():
+                    closed=max((r.get('closed') or 0 for r in m.st['history']),default=0)
+                    if closed and abs(m.st['cool']-closed-900)<5:m.st['cool']=closed+60
             else:
                 if mode=='live' and b>50.01:raise Halt('每户首次实盘余额限50 U')
                 m.st=dict(day=today(),start=b,balance=b,pos=None,cool=0,losses=0,minute=0)
@@ -953,6 +1024,26 @@ def read_balances(mode,keys):
             results.append((wallet,free))
         finally:api.key=api.secret=None
     return results
+
+def rehearsal_checks():
+    result=[]
+    for n in (10,20,40,50,75):
+        api=API('paper')
+        api.st={'balance':50}
+        order=dict(symbol='DEMO',entry=1,q='10',sl='.99')
+        configure(api,order,Settings('CROSSED',0,paper_cap=n))
+        if order['lev']!=n:raise Halt('杠杆自检未通过')
+    result.append('模拟上限 10 / 20 / 40 / 50 / 75 × 通过')
+    row=dict(symbol='DEMO',time=2000000,nextFundingTime=2400000,markPrice='10',lastFundingRate='.001')
+    pos=dict(symbol='DEMO',d=1,q='10',opened=100)
+    if funding_estimate(pos,row,2000)[1]!=-.1 or funding_estimate(dict(pos,d=-1),row,2000)[1]!=.1:
+        raise Halt('费率方向自检未通过')
+    result.append('费率 +0.1% · 名义 100 U · 多付 0.1 / 空收 0.1 U')
+    trend=dict(symbol='DEMO',status='ok',eligible=True,end_ms=1980000,close_5m=1,close_15m=1,
+               ema9_5m=2,ema21_5m=3,ema9_15m=2,ema21_15m=3)
+    if not exit_signal(pos,trend,30,0,2000,2000000) or exit_signal(pos,trend,60,0,2000,2000000):
+        raise Halt('离场时间自检未通过')
+    return result+['反转离场 · 达时触发 / 未达时保留 通过']
 
 def rehearsal():
     # Independent synthetic candles. Never touches user state or any endpoint.

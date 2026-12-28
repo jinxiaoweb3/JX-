@@ -47,9 +47,11 @@ class UITest(unittest.TestCase):
             ui.files=[app.BASE/'example.json']
             trade=dict(tag='sample',d=1,lev=2,q='1',entry=10.,symbol='S',tp='11',sl='9',phase='paper')
             pulse.update_quote(trade,10.5)
+            ui.session.funding['S']=dict(symbol='S',time=int(time.time()*1000),markPrice=10,lastFundingRate=.001,nextFundingTime=int(time.time()*1000)+90000)
             ui.portfolio([dict(pos=trade)])
             tree=ui.charts['当前持仓']
             assert tree.item('sample','tags')==('gain',)
+            assert float(tree.set('sample','预计收付(U)'))==-.01
             tree.selection_set('sample')
             with patch('app.messagebox.askyesno',return_value=True):
                 ui.flat.invoke()
@@ -75,6 +77,9 @@ class UITest(unittest.TestCase):
         assert ui.lev.get()==1
         ui.lev.event_generate('<Button-1>',x=212,y=15)
         assert ui.lev.get()==126
+        ui.exitbox.current(2)
+        ui.capbox.current(6)
+        assert ui.config().exit_minutes==30 and ui.config().paper_cap==10
         ui.lev.set(15)
         original=ui.config()
         ui.close()

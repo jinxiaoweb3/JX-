@@ -19,6 +19,10 @@ def average(rows,n):
     for r in rows[1:]:a.append(a[-1]+(r[4]-a[-1])*2/(n+1))
     return a
 
+def matches(query,names):
+    q=query.strip().upper().replace('/','')
+    return sorted({s for s in names if q in s},key=lambda s:(s!=q,s!=q+'USDT',not s.startswith(q),len(s),s))
+
 class Chart:
     def __init__(self,frame,ui,font,card,ink,muted,green,red):
         self.ui=ui
@@ -32,7 +36,14 @@ class Chart:
         line=tk.Frame(frame,bg=card)
         line.pack(fill='x')
         self.symbol=tk.StringVar(value='BTCUSDT')
-        entry=ttk.Entry(line,textvariable=self.symbol,width=17,font=(font,10))
+        self.catalog={}
+        self.catalog_q=queue.Queue()
+        self.loading=set()
+        self.entry=entry=ttk.Combobox(line,textvariable=self.symbol,width=18,font=(font,10),height=12)
+        entry.bind('<<ComboboxSelected>>',lambda _:self.request())
+        entry.bind('<KeyRelease>',lambda _:self.suggest())
+        entry.configure(postcommand=self.suggest)
+        tk.Label(line,text='片段搜索 ▾',bg=card,fg=muted,font=self.font).pack(side='left')
         entry.pack(side='left')
         entry.bind('<Return>',lambda _:self.request())
         self.market=tk.StringVar(value='UM')
@@ -62,8 +73,42 @@ class Chart:
         self.stop.set()
         self.c.after_cancel(self.timer)
 
+    def suggest(self):
+        market=self.market.get()
+        key=(market,self.ui.mode.get())
+        names=self.catalog.get(key,[])
+        if not names:
+            names=[r['symbol'] for r in self.ui.rows if r.get('market')==market]
+        if key not in self.catalog and key not in self.loading:
+            self.loading.add(key)
+            def fetch():
+                try:
+                    api=pulse.API('paper')
+                    if key==('UM','币安测试网'):api.base='https://demo-fapi.binance.com'
+                    symbols=list(pulse.universe(api.call('exchangeInfo',coin=market=='CM')))
+                except Exception:symbols=[]
+                self.catalog_q.put((key,symbols))
+            threading.Thread(target=fetch,daemon=True).start()
+        items=matches(self.symbol.get(),names)
+        self.entry.configure(values=items)
+        return items
+
     def request(self):
         s=self.symbol.get().strip().upper()
+        s=s.replace('/','')
+        options=self.suggest()
+        suffix='USDT' if self.market.get()=='UM' else 'USD_PERP'
+        if not s or (s not in options and s+suffix not in options and len(options)>1):
+            self.entry.focus_set()
+            self.entry.event_generate('<Down>')
+            return
+        if s+suffix in options and s not in options:s+=suffix
+        elif len(options)==1:s=options[0]
+        elif not options and not s.endswith(('USD_PERP','USDT','USDC')) and '_' not in s:
+            if (self.market.get(),self.ui.mode.get()) in self.loading:
+                self.status.set('目录加载中，请稍后按回车')
+                return
+            s+=suffix
         self.symbol.set(s)
         key=(s,self.market.get(),self.period.get(),self.ui.mode.get()=='币安测试网')
         if key!=self.key:
@@ -76,6 +121,12 @@ class Chart:
         self.due=0
 
     def poll(self):
+        while not self.catalog_q.empty():
+            k,names=self.catalog_q.get()
+            self.loading.discard(k)
+            if names:
+                self.catalog[k]=names
+                if k==(self.market.get(),self.ui.mode.get()):self.suggest()
         key=self.key if self.ui.tab=='K 线' else None
         now=time.monotonic()
         if key!=self.active:
