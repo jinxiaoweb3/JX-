@@ -17,9 +17,13 @@ jobs:
           node-version: '24'
       - run: node test_mobile.js
       - run: node preview/test.mjs
-      - run: cd mobile; node prepare.cjs
-      - uses: actions/setup-python@v5
+      - if: always()
+        run: cd mobile; node prepare.cjs
+      - if: always()
+        uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - run: python -m pip install "pywin32>=310,<400"
-      - run: python -m unittest -q
+      - if: always()
+        run: python -m pip install "pywin32>=310,<400"
+      - if: always()
+        run: python -m unittest -q

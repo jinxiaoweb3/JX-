@@ -156,7 +156,7 @@ function cause(e){
 let restState='请求中',wsAt=0,restAt=0,wsStatus='连接中',restFail=0,wsDelay=2000,throttle='';
 function health(){
  let wait=Math.ceil((retryAt-Date.now())/1000);
- $('health').textContent=offline?'离线演练 · 合成数据':(wait>0?throttle+' 等待 '+wait+'s':'历史 '+restState)+' · 推送 '+(wsAt&&Date.now()-wsAt<8000?'正常':wsStatus);
+ $('health').textContent=offline?'离线演练 · 合成数据':(wait>0?throttle+' 等待 '+wait+'s':'历史 '+restState)+' · 分发 '+(wsAt&&Date.now()-wsAt<8000?'正常':wsStatus);
  $('redial').disabled=offline||wait>0;
  const live=wsAt&&Date.now()-wsAt<8000;
  $('diagnosis').textContent=offline?'合成行情，不访问币安。':[
@@ -275,7 +275,7 @@ $('tierFile').onchange=async e=>{
 };
 function enter(s,d,why){
  let c=state.cfg,v=quote(s);if(!v||state.pos)return toast('报价过期或已有仓位');
- let lev=tier(s,c);if(!lev)return toast(activeTiers(s)?'档位无效或保证金过大，请检查设置':'策略页可重新获取、导入档位或开启 练习杠杆');
+ let lev=tier(s,c);if(!lev)return toast(activeTiers(s)?'档位无效或保证金过大，请检查设置':'请在策略页同步或导入有效档位');
  if(c.sl*lev>=100)return toast('止损百分比 × 杠杆须低于 100，当前 '+c.sl+'% × '+lev+'，请检查策略设置');
  let qty=c.margin*lev/v,fee=v*qty*.0005;if(c.margin+fee>state.wallet)return toast('模拟余额不足');
  state.wallet-=fee;state.pos={s,d,lev,practice:!offline&&!activeTiers(s),opened:Date.now(),hold:c.hold||0,style:c.strategy,entry:v,qty,margin:c.margin,fee,tp:v*(1+d*c.tp/100),sl:v*(1-d*c.sl/100)};persist();render();toast(why+' · '+s+(d===1?' 做多':' 做空'));subscribe()
@@ -324,7 +324,7 @@ function pushBar(old,b){
 async function loadChart(){
  let id=++chartGen;
  try{let a=await candles(pair,period);if(id!==chartGen)return;
- for(let row of bars.slice(-2))if(row[0]>=a.at(-1)[0])a=pushBar(a,row);
+ for(let row of bars.slice(-2))if(row[0]>a.at(-1)[0])a=pushBar(a,row);
  bars=a;restAt=Date.now();restFail=0;restState='正常';draw()
  }catch(e){
  if(id!==chartGen)return;
@@ -334,25 +334,18 @@ async function loadChart(){
  }finally{health()}
 }
 function subscribe(){
- let id=++feedGen;socket?.close();wsStatus='连接中';wsAt=0;if(offline||document.hidden)return;
- if(Date.now()<retryAt){setTimeout(()=>{if(id===feedGen)subscribe()},retryAt-Date.now()+500);return}
- let names=[...new Set([pair,state.pos?.s].filter(Boolean))],topics=names.map(s=>s.toLowerCase()+'@aggTrade');topics.push(pair.toLowerCase()+'@kline_'+period);
- try{
- const ws=socket=new WebSocket('wss://fstream.binance.com/market/stream');
- const timeout=setInterval(()=>{if(id!==feedGen||ws.readyState>=2){clearInterval(timeout);return}if(Date.now()-wsAt>15000)ws.close()},16000);
- ws.onerror=()=>{if(id===feedGen)wsStatus='连接异常'};
- ws.onopen=()=>{if(id===feedGen)ws.send(JSON.stringify({method:'SUBSCRIBE',params:topics,id:1}))};
- ws.onmessage=ev=>{if(id!==feedGen)return;let m=JSON.parse(ev.data).data;if(!m||!names.includes(m.s)||!Number.isFinite(+m.E))return;
- if(m.e==='aggTrade')tick(m.s,+m.p,+m.E-clock);
- if(m.e==='kline'&&m.s===pair&&m.k.i===period&&Math.abs(m.E-clock-Date.now())<10000){
- let k=m.k,b=[k.t,k.o,k.h,k.l,k.c,k.v,k.T].map(Number),prev=bars.at(-1);
- if(!b.every(Number.isFinite))return;
- wsDelay=2000;wsAt=Date.now();wsStatus='停顿';bars=pushBar(bars,b);
- if(restFail&&bars.length<3&&Date.now()>=retryAt)$('note').textContent='推送已连接，正在逐根积累 K 线。历史请求未恢复。';
- draw();health()}
- };
- ws.onclose=ev=>{clearInterval(timeout);if(id!==feedGen)return;wsStatus='断开 '+ev.code;health();setTimeout(()=>{if(id===feedGen)subscribe()},wsDelay);wsDelay=Math.min(60000,wsDelay*2)}
- }catch{wsStatus='浏览器不可用';health()}
+ let id=++feedGen;wsAt=0;wsStatus='同步中';
+ if(offline||document.hidden)return;
+ async function pollBars(){
+ if(id!==feedGen||document.hidden||offline)return;
+ if(Date.now()>=retryAt){
+ await loadChart();
+ if(id!==feedGen)return;
+ wsAt=restFail?0:restAt;wsStatus=restFail?'等待重试':'服务端轮询'
+ }
+ setTimeout(pollBars,restFail?15000:5000)
+ }
+ setTimeout(pollBars,5000)
 }
 function selectPair(s){
  if(!nameOK(s))return;pair=s;$('pair').value=s;bars=[];restState='请求中';restAt=restFail=0;draw();change();subscribe();loadChart();poll();tab('交易')
@@ -376,9 +369,9 @@ function change(){
 }
 function sorted(which){return market.slice().sort((a,b)=>which===2?b.vol-a.vol:which===1?a.pct-b.pct:b.pct-a.pct)}
 function showMarket(){
- let book=activeTiers()?.tiers||{};
+ let book=Object.fromEntries(market.map(x=>[x.s,activeTiers(x.s)?.tiers[x.s]]));
  let count=market.filter(x=>book[x.s]?.[0]?.[2]).length;
- $('marketTiers').textContent=offline?'演练档位 125×':marketAt?'有行情的 USDT 永续 · 档位覆盖 '+count+'/'+market.length:'等待行情';
+ $('marketTiers').textContent=offline?'演练档位 125×':tierBusy&&!count?'正在同步档位…':marketAt?'有行情的 USDT 永续 · 档位覆盖 '+count+'/'+market.length:'等待行情';
  let list=sorted(category).filter(x=>x.s.includes($('filter').value.toUpperCase().trim())&&(category===2||(category===0?x.pct>0:x.pct<0)));
  $('markets').replaceChildren();if(!list.length)$('markets').textContent='暂无符合条件的合约';
  for(let item of list.slice(0,limit)){let b=document.createElement('button');b.className='market';for(let t of [item.s,px(item.v),fmt(item.pct,2)+'%']){let v=document.createElement('span');v.textContent=t;if(t===item.s){let cap=document.createElement('small');cap.style.display='block';cap.textContent=offline?'演练 10×':book[t]?.[0]?.[2]?book[t][0][2]+'×':'缺档位';v.append(cap)}b.append(v)}color(b.lastChild,item.pct);b.onclick=()=>selectPair(item.s);$('markets').append(b)}
@@ -636,7 +629,7 @@ let version='4.5.0',busy=false,cursor=0;
 async function feedback(action='read',params={}){
  if(busy)return;busy=true;
  try{
- let x=await service(action,{version,...params});
+ let x=await service(action,{version,...params});if(params.latest&&x.list[0]?.version!==version){version=x.list[0].version;x=await service('read',{version})}
  if(!params.cursor)$('thread').replaceChildren();
  $('editions').replaceChildren(...x.list.map(v=>new Option('V'+v.version,v.version)));$('editions').value=version;
  $('release').textContent=x.body;
@@ -661,7 +654,7 @@ for(let e of ['👍','👎','🔥','🚀','❤️','😂','👏','🤔','🐛','
 for(let [k,v] of [['like',1],['dislike',-1]])$(k).onclick=()=>{if(confirm('投票无法更改，确认？'))feedback('vote',{vote:v})};
 $('publish').onclick=()=>feedback('post',{body:$('comment').value});
 $('reloadMsg').onclick=()=>feedback();$('moreMsg').onclick=()=>feedback('read',{cursor});
-$('bulletin').onclick=()=>{$('news').showModal();feedback()};$('dismiss').onclick=()=>$('news').close();
+$('bulletin').onclick=()=>{$('news').showModal();feedback('read',{latest:true})};$('dismiss').onclick=()=>$('news').close();
 for(let k of ['pairCode','invite','revoke'])$(k).onclick=async()=>{
  if(k==='revoke'&&!confirm('注销所有设备？'))return;
  try{let x=await service(k==='pairCode'?'pair':k);$('codeOut').textContent=x.code?((k==='invite'?'一次性邀请码 · 7 天有效':'一次性设备验证码 · 5 分钟有效，请勿转发')+'\n'+x.code):'已撤销'}catch(e){$('codeOut').textContent=e.message}

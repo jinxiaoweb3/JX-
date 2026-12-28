@@ -1,7 +1,7 @@
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
-const read=p=>readFileSync(new URL(p,import.meta.url),'utf8')
+const read=p=>readFileSync(new URL(p,import.meta.url),'utf8').replaceAll('\r','')
 const sql=new DatabaseSync(':memory:')
 sql.exec(read('schema.sql'))
 const DB={prepare:q=>{function stmt(...p){return {bind:stmt,first:()=>sql.prepare(q).get(...p),run:()=>({meta:sql.prepare(q).run(...p)}),all:()=>({results:sql.prepare(q).all(...p)})}}return stmt()},batch:v=>v.map(x=>x.run())}
