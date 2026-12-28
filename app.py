@@ -3,7 +3,7 @@ import os,sys,logging,threading,csv,json,queue,time
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog
-import alerts,desktools,quotes
+import bulletin,alerts,desktools,quotes
 import pulse,updater,candles,shortcut,ruleui,strategies
 
 BASE=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'Pulse50Group'
@@ -34,9 +34,9 @@ def panel(parent,fill='x',expand=False,color=CARD,pad=11,**pack):
 
 class Pill(tk.Canvas):
     def __init__(self,parent,title,cmd,bg,fg):
-        super().__init__(parent,width=103,height=35,bg=parent['bg'],highlightthickness=0,cursor='hand2',takefocus=True)
+        super().__init__(parent,width=103,height=37,bg=parent['bg'],highlightthickness=0,cursor='hand2',takefocus=True)
         self.cmd,self.color,self.ink,self.disabled=cmd,bg,fg,False
-        self.caption=self.create_text(51,17,text=title,fill=fg,font=(FONT,10,'bold'))
+        self.caption=self.create_text(51,18,text=title,fill=fg,font=(FONT,10,'bold'))
         self.bind('<Button-1>',lambda _:self.invoke())
         self.bind('<Return>',lambda _:self.invoke())
         self.bind('<Enter>',lambda _:self.draw(True))
@@ -45,7 +45,7 @@ class Pill(tk.Canvas):
     def draw(self,hot=False):
         color=paint('#263449') if self.disabled else (paint('#95f3cf') if self.color==GREEN else paint('#384b64')) if hot else self.color
         self.delete('shell')
-        self.create_line(17,17,86,17,width=34,fill=color,capstyle='round',tags='shell')
+        self.create_line(18,18,85,18,width=36,fill=color,capstyle='round',tags='shell')
         self.tag_lower('shell')
         self.itemconfigure(self.caption,fill=MUTED if self.disabled else self.ink)
     def config(self,**kw):
@@ -144,7 +144,7 @@ class App:
             icon=Path(sys.executable if getattr(sys,'frozen',False) else __file__).parent/'JX.ico'
             try:root.iconbitmap(default=str(icon));root.iconbitmap(str(icon))
             except tk.TclError:pass
-        root.title('JX 自动交易机器人 V3.14.1   |   币安合约全市场扫描')
+        root.title('JX 自动交易机器人 V4.4.0   |   币安合约全市场扫描')
         root.configure(bg=BG)
         root.geometry('1160x800')
         root.minsize(995,680)
@@ -189,7 +189,7 @@ class App:
         roundrect(logo,39,39,13,GREEN)
         logo.create_line(5,21,12,21,16,10,22,29,26,17,29,21,34,21,width=3,fill=BG,joinstyle='round')
         tk.Label(top,text='JX 自动交易机器人',bg=BG,fg=TEXT,font=(FONT,18,'bold')).pack(side='left')
-        tk.Label(top,text='  V3.14.1   ',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
+        desktools.Capsule(top,'V4.4 公告',lambda:bulletin.show(self),primary=True,width=93).pack(side='left',padx=7)
         desktools.btn(top,'添加 API',lambda:desktools.api(self,MODES[self.mode.get()]))
         self.pushbtn=desktools.btn(top,'消息推送',lambda:desktools.hooks(self))
         desktools.btn(top,'更新教程',lambda:desktools.help_page(self))
@@ -689,7 +689,7 @@ class App:
             if mode=='live':
                 if not messagebox.askyesno('实盘风险与免责声明',desktools.DISCLAIMER+'\n\n已阅读并同意继续？'):return
                 sizing=f"每户每仓目标保证金 {cfg.fixed:g} U，名义金额可超过自动模式的 15 U。 " if cfg.fixed else "按风险自动定仓，名义上限 15 U。 "
-                hint=sizing+("边扫边开，未等完整市场排名。 " if cfg.early else "")+f"策略 {strategies.NAMES[cfg.rule.style]}，将自动交易 {n} 个真实账户，{self.margin.get()}，杠杆 {self.mult.get()}。每户最多 {cfg.slots} 仓，单笔预算 {cfg.budget} U，日预算 {cfg.day_limit} U。全仓可能损失共享余额。\n无法保证同时成交。仅限已授权账户，输入 LIVE-50 确认。"
+                hint=sizing+("边扫边开，未等完整市场排名。 " if cfg.early else "")+f"策略 {strategies.NAMES[cfg.rule.style]}，将自动交易 {n} 个真实账户，{self.margin.get()}，杠杆 {self.mult.get()}。每户最多 {cfg.slots} 仓，单笔预算 {cfg.budget} U，日预算 {cfg.day_limit} U。实盘当日连续亏损 10 次暂停新开仓（原 3 次），日亏金额限制独立生效。全仓可能损失共享余额。\n无法保证同时成交。仅限已授权账户，输入 LIVE-50 确认。"
                 if simpledialog.askstring('实盘确认',hint)!='LIVE-50':return
         self.files=[]
         for v in self.metrics[:3]:v.set('—')

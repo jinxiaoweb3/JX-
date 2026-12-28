@@ -682,17 +682,26 @@ def store_positions(st,items):
 def reserved(st):
     return sum(float(p['q'])*(abs(float(p['entry'])-float(p['sl']))+.003*float(p['entry'])) for p in holdings(st))
 
-def risk(st,cfg=None):
+def streak_blocked(st,mode):
+    return mode not in ('demo','paper') and (st.get('streak_stop',False) or st['losses']>=10)
+
+def risk(st,cfg=None,mode='live'):
     cfg=cfg or Settings()
-    if st['losses']>=3:return 0.
+    if streak_blocked(st,mode):return 0.
     used=reserved(st)
     remaining=cfg.day_limit-max(0,st['start']-st['balance'])-used
     return max(0.,min(cfg.budget,remaining,st['balance']-used))
 
+def rollover(st):
+    day=today()
+    if st.get('day',day)!=day:st.update(day=day,start=st['balance'],losses=0,streak_stop=False)
+
 def settle(st,balance):
+    rollover(st)
     pnl=balance-st['balance']
     st.update(balance=balance,losses=st['losses']+1 if pnl<0 else 0,
               pos=None,cool=time.time()+60)
+    if st["losses"]>=10:st["streak_stop"]=True
     logging.info('平仓 %+.4f U | 余额 %.4f U',pnl,balance)
 
 def paper_result(p,mark):
@@ -929,8 +938,8 @@ def configure(api,p,cfg):
     if api.mode!='paper':setup(api,p)
     return True
 
-def ready(st,cfg):
-    return (len(holdings(st))<cfg.slots and risk(st,cfg)>0 and time.time()>=st['cool']
+def ready(st,cfg,mode="live"):
+    return (len(holdings(st))<cfg.slots and risk(st,cfg,mode)>0 and time.time()>=st['cool']
             and (not cfg.daily or st['balance']-st['start']+1e-9<cfg.daily))
 
 def batch(pool,team,fn,stage="操作"):
@@ -966,7 +975,7 @@ def send(m,p):
 def execute(pool,team,proto,cfg,cancel):
     orders={m:dict(proto,tag='jx'+uuid.uuid4().hex[:18]) for m in team}
     if any(len(holdings(m.st))>=cfg.slots or any(x['symbol']==proto['symbol'] for x in holdings(m.st)) for m in team):return
-    if any('start' in m.st and not ready(m.st,cfg) for m in team):return
+    if any('start' in m.st and not ready(m.st,cfg,m.mode) for m in team):return
     if not batch(pool,team,lambda m:configure(m,orders[m],cfg),"开仓预检"):return
     if cfg.rule.news:
         vote=team[0].session.news.vote(proto['symbol'],team[0].now()/1000)
@@ -1141,17 +1150,17 @@ def drive(team,pool,scanner,stop,cfg):
         if last//60000<=max(m.st['minute'] for m in team):continue
         for m in team:
             s=m.st
-            if s['day']!=today():s.update(day=today(),start=s['balance'],losses=0)
+            rollover(s)
             s['minute']=last//60000
             save(m.file,s)
-        if pause.exists() or not all(ready(m.st,cfg) for m in team):
+        if pause.exists() or not all(ready(m.st,cfg,m.mode) for m in team):
             why=['手动暂停'] if pause.exists() else []
             for m in team:
                 v=m.st
                 if v['cool']>time.time():why.append('冷却剩余 %d 秒'%math.ceil(v['cool']-time.time()))
                 if len(holdings(v))>=cfg.slots:why.append('已达每户持仓上限')
-                if risk(v,cfg)<=0:
-                    if v['losses']>=3:why.append(f'账户 {m.num} 连亏 3 次，次日北京时间零点后重评')
+                if risk(v,cfg,m.mode)<=0:
+                    if streak_blocked(v,m.mode):why.append(f'账户 {m.num} 实盘连亏 10 次，次日北京时间零点后重评')
                     else:why.append(f"账户 {m.num} 风险不足 · 日限 {cfg.day_limit:g} U，日亏 {max(0,v['start']-v['balance']):.3f} U，持仓预留 {reserved(v):.3f} U，余额 {v['balance']:.3f} U")
                 if cfg.daily and v['balance']-v['start']+1e-9>=cfg.daily:why.append('当日盈利已达标')
             logging.info('未开仓 · '+' / '.join(dict.fromkeys(why)))
@@ -1160,7 +1169,7 @@ def drive(team,pool,scanner,stop,cfg):
             excluded={p['symbol'] for m in team for p in holdings(m.st)}
             options=[item for item in result[1] if item[0]['symbol'] not in excluded]
             if result[1] and not options:logging.info('候选合约已有持仓，跳过重复开仓')
-            p=choose(api,min(risk(m.st,cfg) for m in team),(last,options),cfg)
+            p=choose(api,min(risk(m.st,cfg,m.mode) for m in team),(last,options),cfg)
             if p:
                 execute(pool,team,p,cfg,lambda:stop.is_set() or pause.exists() or api.now()-last>=55000 or scanner.failed)
         except (Reject,OSError,ValueError) as e:

@@ -55,6 +55,10 @@ assert.equal(migration.checked(migration.checked(legacy)).wallet,9998);
 const mobileTier=new Function('offline','allowOne','imported','tierData',src.slice(src.indexOf('function resolveTier'),src.indexOf('async function updateTiers'))+';return tier');
 const book={time:Date.now(),tiers:{ATUSDT:[[0,10000,50]]}},request={lev:125,margin:2};
 assert.equal(mobileTier(false,false,null,null)('ATUSDT',request),0);
-assert.equal(mobileTier(false,true,null,null)('ATUSDT',request),1);
+assert.equal(mobileTier(false,true,null,null)("ATUSDT",request),125);
 assert.equal(mobileTier(false,true,{time:Date.now(),tiers:{}},book)('ATUSDT',request),50);
-console.log('Mobile capital migration and 1x practice checks passed');
+for (const n of [1,10,50,75,125]){
+  assert.equal(mobileTier(true,false,null,null)('ATUSDT',{lev:n}),n);
+  assert.equal(mobileTier(false,true,null,null)('ATUSDT',{lev:n}),n);
+}
+console.log('Mobile migration, real tier priority and 1-125x practice checks passed');
