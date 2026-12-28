@@ -142,7 +142,7 @@ class App:
             icon=Path(sys.executable if getattr(sys,'frozen',False) else __file__).parent/'JX.ico'
             try:root.iconbitmap(default=str(icon));root.iconbitmap(str(icon))
             except tk.TclError:pass
-        root.title('JX 自动交易机器人 V3.10.0   |   币安合约全市场扫描')
+        root.title('JX 自动交易机器人 V3.10.1   |   币安合约全市场扫描')
         root.configure(bg=BG)
         root.geometry('1160x800')
         root.minsize(995,680)
@@ -184,7 +184,7 @@ class App:
         roundrect(logo,39,39,13,GREEN)
         logo.create_line(5,21,12,21,16,10,22,29,26,17,29,21,34,21,width=3,fill=BG,joinstyle='round')
         tk.Label(top,text='JX 自动交易机器人',bg=BG,fg=TEXT,font=(FONT,18,'bold')).pack(side='left')
-        tk.Label(top,text='  V3.10.0   ',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
+        tk.Label(top,text='  V3.10.1   ',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
         desktools.btn(top,'添加 API',lambda:desktools.api(self,MODES[self.mode.get()]))
         self.pushbtn=desktools.btn(top,'消息推送',lambda:desktools.hooks(self))
         desktools.btn(top,'更新教程',lambda:desktools.help_page(self))
@@ -772,6 +772,7 @@ if __name__=='__main__':
         try:
             from websockets.sync.client import connect
             pulse.rehearsal()
+            pulse.rehearsal_checks()
             probe=tk.Tk()
             probe.withdraw()
             probe.update_idletasks()

@@ -1,0 +1,29 @@
+// Test the shipped position manager with synthetic closed candles and no network.
+const assert=require('node:assert/strict');
+const html=require('node:fs').readFileSync('JX-Mobile.html','utf8');
+const src=html.split('<script>')[1].split('</script>')[0];
+new Function(src);
+const code=src.slice(src.indexOf('function ema('),src.indexOf('function signal('))+
+    src.slice(src.indexOf('async function manage()'),src.indexOf('setInterval(()=>{poll();scan();manage()'));
+async function trial(direction,style,age,stale){
+    const now=1800000030000;
+    const state={pos:{d:direction,hold:15,opened:now-age*60000,style,s:'SAMPLEUSDT'}};
+    const candles=async(s,period)=>{
+        const span=parseInt(period)*60000,end=Math.floor(now/span)*span-(stale?span:0);
+        return Array.from({length:79},(_,j)=>[end-(79-j)*span,0,0,0,180-j,1,end-(78-j)*span-1]);
+    };
+    let reason=null;
+    const run=new Function('state','candles','exit','Date',
+      'const document={hidden:false},clock=0,offline=true,quote=()=>100;let lastTrend=0;'+code+';return manage()');
+    await run(state,candles,v=>reason=v,{now:()=>now});
+    return reason;
+}
+(async()=>{
+    for (const style of [0,1,2]){
+        assert.equal(await trial(1,style,16,false),'趋势反转');
+        assert.equal(await trial(-1,style,16,false),null);
+        assert.equal(await trial(1,style,14,false),null);
+        assert.equal(await trial(1,style,16,true),null);
+    }
+    console.log('Mobile trend exits: 12 cases passed');
+})().catch(e=>{console.error(e);process.exitCode=1});
