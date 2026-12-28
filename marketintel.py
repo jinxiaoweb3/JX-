@@ -102,17 +102,21 @@ class Tiers:
     def run(self,stop,keys):
         while not stop.is_set():
             try:
+                received=None
                 via='币安只读' if keys else '币安网页'
                 try:book=download(keys)
                 except Exception as exc:
                     if keys or not self.relay or getattr(exc,'code',0) in (418,429,451):raise
-                    book=parse(self.relay())
+                    raw=self.relay()
+                    received=float(raw['_jxFetchedAt'])/1000
+                    if not 0<=time.time()-received<900:raise ValueError()
+                    book=parse(raw)
                     via='JX 公共档位'
                 ts,prev=self.snapshot
                 now=time.time()
                 cache={**self.old,**{s:(ts,v) for s,v in prev.items()}}
                 self.old={s:v for s,v in cache.items() if s not in book and 0<=now-v[0]<900}
-                self.snapshot=(now,book)
+                self.snapshot=(received or now,book)
                 logging.info('模拟档位 · %s · 已获取 %d 个合约', via,len(book))
                 delay=300
             except Exception as exc:

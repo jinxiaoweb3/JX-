@@ -123,7 +123,7 @@ async function login(){
  }catch(e){$('error').textContent=e.message}finally{$('login').disabled=false}
 }
 $('login').onclick=login;
-if(web)login();
+if(web)login();else document.querySelector('#gate a').target='_blank';
 function startProgram(){
 const api=betaURL+'/market/', repo='jinxiaoweb3/JX-', nameOK=x=>typeof x==='string'&&/^[\p{L}0-9_]{1,40}USDT$/u.test(x);
 const rules=['涨榜做多、跌榜做空。5m 和 15m 均线同向，1m 量比 ≥1.6，突破前 8 根。','顺 5m 和 15m 趋势，1m 收盘重穿 EMA9，量比 ≥1.1。','逆榜方向，5m 趋势确认，1m RSI14 从 30/70 极值区返回，量比 ≥1.5，突破前 2 根。','顺 5m 趋势突破前 3 根，5m OI 增长至少 0.3%。仅在线。','顺 5m、15m 趋势穿回 20 根滚动量价均价。','前 8 根区间不超过 1.2%，顺 5m 趋势放量突破。','近邻和在线分类结合趋势与震荡状态，1m、5m、15m 方向一致才开仓。'];
@@ -168,7 +168,7 @@ function health(){
 function relay(path){return fetch(api+path,{headers:access(),credentials:web?'same-origin':'omit',signal:deadline(12000),redirect:'error',cache:'no-store'})}
 async function get(path){
  if(Date.now()<retryAt)throw Error('cooldown');
- let r=await relay(path);
+ let r=await relay(path);if(r.status===401||r.status===403){stop();$('note').textContent='登录过期或访问被拒，请核查网络并重新登录。'}
  if(r.status===429||r.status===418){
  let n=+(r.headers.get('Retry-After')||0);retryAt=Date.now()+1000*Math.max(n||0,r.status===418?1800:60);
  throttle='HTTP '+r.status;stop();$('note').textContent='行情限频，已停止自动开仓。请等待倒计时结束。';health()
@@ -258,7 +258,9 @@ async function updateTiers(){
  try{
  let r=await relay('tiers');
  if(!r.ok){if([418,429].includes(r.status)){retryAt=Date.now()+(r.status===418?1800000:60000);throttle='档位 '+r.status;stop()}throw Error('HTTP '+r.status)}
- tierData={time:Date.now(),tiers:parseTiers(await r.json())}
+ let raw=await r.json(),stamp=+raw._jxFetchedAt-clock;
+ if(!Number.isFinite(stamp)||Date.now()-stamp>=900000||stamp-Date.now()>3000)throw Error('档位过期');
+ tierData={time:stamp,tiers:parseTiers(raw)}
  tierError='返回数据未覆盖该币';
  }catch(e){tierError=/^HTTP /.test(e.message)?e.message:e.name==='AbortError'?'请求超时':'接口、网络或跨域失败'}finally{tierBusy=false;$('fetchTier').disabled=false;showMarket();render()}
 }
@@ -533,7 +535,7 @@ $('redial').onclick=async()=>{if(Date.now()<retryAt)return;wsDelay=2000;subscrib
 setInterval(health,1000);
 function checkedBars(raw,end){
  let a=raw.map(b=>b.slice(0,7).map(Number)).filter(b=>b[6]<end);
- if(a.length<180||a.at(-1)[6]+1!==end||a.some((b,i)=>b.length!==7||!b.every(Number.isFinite)||b[0]%60000||b[6]!==b[0]+59999||b[3]<=0||b[5]<0||b[2]<Math.max(b[1],b[4])||b[3]>Math.min(b[1],b[4])||i&&b[0]-a[i-1][0]!==60000))throw Error('K 线缺失、过期或断档');
+ if(a.length<=180||a.at(-1)[6]+1!==end||a.some((b,i)=>b.length!==7||!b.every(Number.isFinite)||b[0]%60000||b[6]!==b[0]+59999||b[3]<=0||b[5]<0||b[2]<Math.max(b[1],b[4])||b[3]>Math.min(b[1],b[4])||i&&b[0]-a[i-1][0]!==60000))throw Error('K 线缺失、过期或断档');
  return a
 }
 function vector(a,i){

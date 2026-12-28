@@ -35,3 +35,21 @@ await api('owner','invite',{},403,token)
 await api('guest','revoke')
 await api('guest','me',{},401,token)
 console.log('Invite, votes, comments, device boundaries passed')
+
+const cache=new Map()
+globalThis.caches={default:{match:async k=>cache.get(k.url)?.clone(),put:async(k,v)=>cache.set(k.url,v.clone())}}
+let calls=0
+globalThis.fetch=async u=>{
+ calls++
+ assert.equal(u.host,'www.binance.com')
+ return Response.json([{symbol:'ATUSDT',brackets:[{initialLeverage:50}]}])
+}
+const market=(p,auth=true)=>worker.fetch(new Request(origin+'/market/'+p,{headers:auth?{'oai-authenticated-user-email':'guest@example.test','oai-authenticated-user-id':'guest'}:{}}),{DB})
+assert.equal((await market('tiers',false)).status,401)
+assert.equal((await market('unknown')).status,404)
+assert.equal((await market('klines?symbol=BTCUSDT&interval=1m&limit=99999')).status,400)
+const [one,two]=await Promise.all([market('tiers'),market('tiers')])
+assert.equal((await one.json()).data[0].brackets[0].initialLeverage,50)
+assert.equal((await two.json())._jxFetchedAt,(await (await market('tiers')).json())._jxFetchedAt)
+assert.equal(calls,1)
+console.log('Market authentication, route allowlist, request coalescing and cached timestamps passed')

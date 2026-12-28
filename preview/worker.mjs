@@ -102,6 +102,7 @@ async function market(u){
  if([418,429].includes(r.status))cooldown=Date.now()+1000*Math.max(+r.headers.get('retry-after')||0,r.status===418?1800:60)
  if(!r.ok)return fail('行情请求失败',r.status)
  let data=await r.json()
+ if(path==='tiers')data={...(Array.isArray(data)?{data}:data),_jxFetchedAt:Date.now()}
  await caches.default.put(key,Response.json(data,{headers:{'Cache-Control':'public,max-age='+routes[path]}})).catch(()=>{})
  return json(data)
  })().finally(()=>inflight.delete(key.url)))

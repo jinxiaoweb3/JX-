@@ -73,3 +73,5 @@ let wave45=bars45.map((b,i)=>[b[0],100,102,98,100+Math.sin(i/10),10,b[6]]);
 assert.deepEqual(ai.decideAI(wave45,280),ai.decideAI(wave45.slice(0,281),280));
 assert.equal(ai.compareAI(wave45,[],costs45).length,3);
 console.log('AI fees, funding, causal features and gaps passed');
+assert.equal(mobileTier(false,true,null,{...book,time:Date.now()-900001})('ATUSDT',request),0);
+console.log('Expired tiers block online simulation');
