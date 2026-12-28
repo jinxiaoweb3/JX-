@@ -1,4 +1,4 @@
-"""JX 4.5 preview. Device session stays in process memory."""
+"""JX 4.6 preview. Device session stays in process memory."""
 import json,secrets,time,urllib.request,urllib.error,webbrowser
 import tkinter as tk
 from tkinter.scrolledtext import ScrolledText
@@ -16,7 +16,7 @@ def launch(root):
     w.configure(bg=ui.BG,padx=24,pady=22)
     ui.label(w,'登录 JX 自动交易机器人',ui.TEXT,16)
     ui.label(w,'用 ChatGPT 已验证邮箱登录网页，首次激活需邀请码。\n进入「我的」生成设备验证码，5 分钟内粘贴到下方。')
-    ui.btn(ui.row(w),'打开网页登录',lambda:webbrowser.open(URL+'/#device'))
+    ui.btn(ui.row(w),'打开网页登录',lambda:webbrowser.open(URL+'/preview46#device'))
     e=ui.secret(w,'一次性设备验证码')
     status=ui.label(w,'设备会话最长 12 小时。请勿分享验证码。')
     def done(x):
@@ -50,7 +50,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kw):return None
 
 def request(action,params):
-    raw=json.dumps(dict(action=action,**params)).encode()
+    raw=json.dumps(dict(action=action,version='4.6.0',**params)).encode()
     req=urllib.request.Request(URL+'/feedback',data=raw,headers={'X-JX-Device':token or 'pairing','Content-Type':'application/json'})
     try:
         with urllib.request.build_opener(NoRedirect()).open(req,timeout=9) as reply:
@@ -60,7 +60,7 @@ def request(action,params):
         raise
 
 def show(app):
-    w=ui.dialog(app,'版本公告   ·   V4.5')
+    w=ui.dialog(app,'版本公告   ·   V4.6')
     notice=ui.label(w,NEWS,ui.TEXT)
     status=ui.label(w,'账号反馈，请勿填写 API 密钥、账户或联系方式。')
     now=dict(vote=0,cursor=None,busy=False)
@@ -109,9 +109,9 @@ def show(app):
     down=ui.Capsule(f,'踩  —',lambda:vote(-1),width=83)
     for b in (up,down):b.pack(side='left',padx=3)
     refresh=ui.btn(f,'刷新',send)
-    ui.btn(f,'公告与统计',lambda:webbrowser.open(URL+'/#news'))
+    ui.btn(f,'公告与统计',lambda:webbrowser.open(URL+'/preview46#news'))
     box=ScrolledText(w,width=53,height=8,wrap='char',bg=ui.CARD,fg=ui.TEXT,font=(ui.FONT,10),relief='flat',padx=10,pady=8)
-    ui.btn(f,'AI 回测',lambda:webbrowser.open(URL+'/#lab'))
+    ui.btn(f,'AI 回测',lambda:webbrowser.open(URL+'/preview46#lab'))
     box.tag_config('stamp',foreground=ui.GREEN)
     f=ui.row(w)
     for emoji in ['👍','🔥','🚀','❤️','😂','👏','🤔','🐛']:

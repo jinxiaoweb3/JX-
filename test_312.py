@@ -27,6 +27,7 @@ class Margin(unittest.TestCase):
         for v in [-1,float('inf'),float('nan')]:
             with self.assertRaises(ValueError):p.Settings(fixed=v)
         a=Client(1,50)
+        a.mode="live"
         with self.assertRaisesRegex(p.Halt,'预算'):p.configure(a,self.order(.25),p.Settings('CROSSED',50,fixed=2))
         self.assertEqual([x[0] for x in a.calls],['leverageBracket'])
         with self.assertRaises(p.Halt):p.configure(a,self.order(),p.Settings('CROSSED',50,fixed=.01))

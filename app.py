@@ -144,7 +144,7 @@ class App:
             icon=Path(sys.executable if getattr(sys,'frozen',False) else __file__).parent/'JX.ico'
             try:root.iconbitmap(default=str(icon));root.iconbitmap(str(icon))
             except tk.TclError:pass
-        root.title('JX 自动交易机器人 V4.5.0 预览   |   币安合约全市场扫描')
+        root.title('JX 自动交易机器人 V4.6.0 预览   |   币安合约全市场扫描')
         root.configure(bg=BG)
         root.geometry('1160x800')
         root.minsize(995,680)
@@ -189,7 +189,7 @@ class App:
         roundrect(logo,39,39,13,GREEN)
         logo.create_line(5,21,12,21,16,10,22,29,26,17,29,21,34,21,width=3,fill=BG,joinstyle='round')
         tk.Label(top,text='JX 自动交易机器人',bg=BG,fg=TEXT,font=(FONT,18,'bold')).pack(side='left')
-        desktools.Capsule(top,'V4.5 公告',lambda:bulletin.show(self),primary=True,width=93).pack(side='left',padx=7)
+        desktools.Capsule(top,'V4.6 公告',lambda:bulletin.show(self),primary=True,width=93).pack(side='left',padx=7)
         desktools.btn(top,'添加 API',lambda:desktools.api(self,MODES[self.mode.get()]))
         self.pushbtn=desktools.btn(top,'消息推送',lambda:desktools.hooks(self))
         desktools.btn(top,'更新教程',lambda:desktools.help_page(self))
@@ -754,7 +754,7 @@ class App:
         if states:
             self.metrics[0].set('%.4f'%sum(s.get('wallet',s['balance']) for s in states))
             self.metrics[1].set('%.4f'%sum(s['free'] for s in states) if mode!='paper' else '模拟账户')
-            self.metrics[2].set('%d / %d'%(sum(len(pulse.holdings(s)) for s in states),len(states)*int(self.slots.get())))
+            self.metrics[2].set('%d / %s'%(sum(len(pulse.holdings(s)) for s in states),len(states)*int(self.slots.get()) if MODES[self.mode.get()]=='live' else '∞'))
         f=BASE/(mode+'_scan.csv')
         if f.exists() and self.stamp!=f.stat().st_mtime_ns:
             with f.open(encoding='utf-8-sig',newline='') as h: rows=list(csv.DictReader(h))
@@ -803,6 +803,7 @@ class App:
         if self.pushbtn.title!=label:self.pushbtn.config(text=label)
         self.pausebtn.config(text='恢复开仓' if paused else '暂停开仓')
         wait=max([0]+[int(s.get('cool',0)-time.time()+.999) for s in self.snapshot])
+        if MODES[self.mode.get()] in ('demo','paper'):wait=0
         info='已暂停开仓' if paused else '等待行情' if getattr(self.session,'quote_wait',False) else f'冷却 {wait//60:02d}:{wait%60:02d}' if wait else '运行中'
         self.status.set('正在查询余额' if self.querying else '只读快照' if self.preview else '已停止' if not self.worker else '正在停止' if self.stop.is_set() else self.mode.get()+' · '+info)
         try:self.refresh()

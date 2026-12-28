@@ -26,11 +26,11 @@ class Portfolio(unittest.TestCase):
         self.assertEqual(len(p.holdings(self.api.st)),1)
         self.submit('BBB')
         self.submit('CCC')
-        self.assertEqual([v['symbol'] for v in p.holdings(self.api.st)],['AAA','BBB'])
+        self.assertEqual([v['symbol'] for v in p.holdings(self.api.st)],['AAA','BBB','CCC'])
         self.assertFalse(p.ready(self.api.st,self.settings))
         self.api.mark=lambda s:1.04 if s=='AAA' else 1.
         p.check(self.api)
-        self.assertEqual([v['symbol'] for v in p.holdings(self.api.st)],['BBB'])
+        self.assertEqual([v['symbol'] for v in p.holdings(self.api.st)],['BBB','CCC'])
         self.assertGreater(self.api.st['balance'],50)
         self.api.session.mark_cache.clear()
         self.api.mark=lambda _:0.98

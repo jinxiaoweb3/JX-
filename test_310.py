@@ -23,6 +23,7 @@ class TradeChanges(unittest.TestCase):
                 self.assertEqual(order['lev'],min(requested or limit,limit))
     def test_unsafe(self):
         m=Client(1,75)
+        m.mode="live"
         with self.assertRaises(p.Halt):p.configure(m,dict(symbol='X',entry=1,q='10',sl='.98'),p.Settings(lev=0))
         self.assertEqual(len(m.calls),1)
     def test_fee(self):

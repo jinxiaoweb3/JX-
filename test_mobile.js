@@ -75,3 +75,11 @@ assert.equal(ai.compareAI(wave45,[],costs45).length,3);
 console.log('AI fees, funding, causal features and gaps passed');
 assert.equal(mobileTier(false,true,null,{...book,time:Date.now()-900001})('ATUSDT',request),0);
 console.log('Expired tiers block online simulation');
+const levels46=new Function(src.slice(src.indexOf('function levels46'),src.indexOf('function positionLines'))+';return levels46')();
+for(let d of [-1,1]){
+ const lines=levels46({entry:100,d,lev:10,qty:2,fee:.1,mm:.005,tp:100+d*2,sl:100-d});
+ assert.equal(lines.length,5);assert.ok((lines[1][1]-100)*d>0);assert.ok((lines[2][1]-100)*d<0)
+}
+const book46=new Function('state',src.slice(src.indexOf('function positions'),src.indexOf('function fresh'))+';return {positions,choosePos,findPos}')({pos:{s:'A'},extra:[{s:'B'}]})
+book46.choosePos('B');assert.equal(book46.positions()[0].s,'B');assert.equal(book46.positions().length,2)
+console.log('Position switching and price levels passed')

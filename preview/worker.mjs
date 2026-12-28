@@ -8,12 +8,12 @@ const fail=(error,status=403)=>json({error},status)
 export async function handle(req,env){
  const url=new URL(req.url),h=req.headers,device=h.get('X-JX-Device'),now=Date.now()
  if(req.method==='OPTIONS')return new Response(null,{headers:cors})
- if(url.pathname==='/'&&req.method==='GET')return new Response(html,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
- const db=env.DB,q=(s,...p)=>db.prepare(s).bind(...p)
+ if(['/','/preview46'].includes(url.pathname)&&req.method==='GET')return new Response(html,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
+ const db=env.DB,q=(s,...p)=>p.length?db.prepare(s).bind(...p):db.prepare(s)
  let x={}
  if(url.pathname==='/feedback'){
- if(req.method!=='POST'||!h.get('Content-Type')?.startsWith('application/json')||!device&&h.get('Origin')!==site)return fail('来源无效')
- let body=await req.text();if(body.length>5000)return fail('超长',400)
+ if(req.method!=='POST'||!h.get('Content-Type')?.startsWith('application/json')||!device&&h.get('Origin')!==url.origin)return fail('来源无效')
+ if(+h.get('Content-Length')>360000)return fail('超长',400);let body=await req.text();if(body.length>328000)return fail('超长',400)
  try{x=JSON.parse(body)}catch{return fail('格式错误',400)}
  if(!x||typeof x.action!=='string')return fail('缺少操作',400)
  }else if(!url.pathname.startsWith('/market/')||req.method!=='GET')return fail('路径无效',404)
@@ -37,6 +37,11 @@ export async function handle(req,env){
  if(!a)return market(url)
  let profile={...member,admin}
  if(['activate','me'].includes(a))return json(profile)
+ if(admin&&a==='invites'){
+ let codes=Array.from({length:10},()=>random().slice(0,20))
+ await db.batch(await Promise.all(codes.map(async c=>q('INSERT INTO jx_codes VALUES(?,?,?,?)',await hash(c),'invite',uid,now+604800000))))
+ return json({codes})
+ }
  if(!device&&(a==='pair'||admin&&a==='invite')){
  let value=random().slice(0,20)
  await db.batch([q('DELETE FROM jx_codes WHERE expires<=?',now),q('DELETE FROM jx_sessions WHERE expires<=? AND code NOT IN (SELECT key FROM jx_codes)',now),q('INSERT INTO jx_codes VALUES(?,?,?,?)',await hash(value),a,uid,now+(a==='pair'?300000:604800000))])
@@ -48,7 +53,10 @@ export async function handle(req,env){
  }
  let body=String(x.body||'').trim(),version=x.version||'4.5.0'
  if(admin&&a==='notice'&&/^\d{1,3}\.\d{1,3}(\.\d{1,3})?$/.test(x.name)&&body&&body.length<=1500){
- await q('INSERT INTO jx_news VALUES(?,?,?) ON CONFLICT(version) DO UPDATE SET body=excluded.body,created=excluded.created',x.name,body,now).run()
+ let image=x.image||''
+ if(typeof image!=='string'||image.length>320000||image&&!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(image))return fail('图片过大或格式错误',400)
+ let post=q('INSERT INTO jx_news VALUES(?,?,?) ON CONFLICT(version) DO UPDATE SET body=excluded.body,created=excluded.created',x.name,body,now)
+ await db.batch(x.image===undefined?[post]:[post,q('INSERT OR REPLACE INTO jx_media VALUES(?,?)',x.name,image)])
  return json({ok:true})
  }
  let news=await q('SELECT body FROM jx_news WHERE version=?',version).first()
@@ -70,17 +78,18 @@ export async function handle(req,env){
  let rows=(await q(`SELECT c.id,c.body,c.created,m.badge,c.uid=? AS mine,(SELECT count(*) FROM jx_hearts WHERE id=c.id) hearts,
  EXISTS(SELECT 1 FROM jx_hearts WHERE id=c.id AND uid=?) liked FROM jx_messages c JOIN jx_members m ON c.uid=m.uid
  WHERE c.version=? AND c.id<? ORDER BY c.id DESC LIMIT 21`,uid,uid,version,Number(x.cursor)||Number.MAX_SAFE_INTEGER).all()).results
- return json({...profile,...list.find(n=>n.version===version),list,comments:rows.slice(0,20),more:rows.length>20})
+ let media=x.rich?await q('SELECT image FROM jx_media WHERE version=?',version).first():null
+ return json({image:media?.image||'',...profile,...list.find(n=>n.version===version),list,comments:rows.slice(0,20),more:rows.length>20})
 }
 const inflight=new Map()
 let cooldown=0
 async function market(u){
  let path=u.pathname.slice(8),params=u.searchParams
  if(path==='time')return json({serverTime:Date.now()})
- const routes={'ticker/24hr':15,exchangeInfo:300,'ticker/price':1,klines:3,fundingRate:60,premiumIndex:3,oi:20,tiers:180}
+ const routes={'ticker/24hr':15,exchangeInfo:300,'ticker/price':1,klines:3,fundingRate:60,premiumIndex:3,oi:20,tiers:180,whales:60,prices:1}
  if(!Object.hasOwn(routes,path))return fail('未知资源',404)
- let target=new URL(path==='tiers'?'https://www.binance.com/bapi/futures/v1/friendly/future/common/brackets':path==='oi'?'https://fapi.binance.com/futures/data/openInterestHist':'https://fapi.binance.com/fapi/v1/'+path)
- if(!['tiers','exchangeInfo','ticker/24hr'].includes(path)){
+ let target=new URL(path==='prices'?'https://fapi.binance.com/fapi/v2/ticker/price':path==='whales'?'https://fapi.binance.com/futures/data/topLongShortPositionRatio':path==='tiers'?'https://www.binance.com/bapi/futures/v1/friendly/future/common/brackets':path==='oi'?'https://fapi.binance.com/futures/data/openInterestHist':'https://fapi.binance.com/fapi/v1/'+path)
+ if(!['prices','tiers','exchangeInfo','ticker/24hr'].includes(path)){
  let symbol=params.get('symbol')
  if(!/^[\p{L}0-9_]{1,40}USDT$/u.test(symbol))return fail('无效合约',400)
  target.searchParams.set('symbol',symbol)
@@ -89,7 +98,7 @@ async function market(u){
  if(!['1m','5m','15m','1h','4h','1d'].includes(params.get('interval'))||!['80','240','1000'].includes(params.get('limit')))return fail('无效周期',400)
  for(let k of ['interval','limit'])target.searchParams.set(k,params.get(k))
  }
- if(path==='oi'){target.searchParams.set('period','5m');target.searchParams.set('limit','4')}
+ if(['oi','whales'].includes(path)){target.searchParams.set('period','5m');target.searchParams.set('limit','4')}
  if(path==='oi'||path==='fundingRate')for(let k of path==='oi'?['endTime']:['startTime','endTime']){
  if(!/^\d{13}$/.test(params.get(k)))return fail('时间错误',400)
  target.searchParams.set(k,params.get(k))
@@ -109,3 +118,4 @@ async function market(u){
  return (await inflight.get(key.url)).clone()
 }
 export default {async fetch(req,env){try{return await handle(req,env)}catch{return fail('服务暂时不可用',503)}}}
+

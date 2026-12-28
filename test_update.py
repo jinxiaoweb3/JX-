@@ -10,9 +10,9 @@ class Updates(unittest.TestCase):
         self.base=Path(d.name)
     def test_new(self):
         def record(tag):return io.BytesIO(json.dumps(dict(tag_name=tag,assets=[dict(name='JX-Windows.zip')])).encode())
-        with patch('urllib.request.urlopen',side_effect=[record('v3.3.0'),record('v4.6.0')]):
+        with patch('urllib.request.urlopen',side_effect=[record('v3.3.0'),record('v4.7.0')]):
             self.assertIsNone(u.latest())
-            self.assertEqual(u.latest()[0],'v4.6.0')
+            self.assertEqual(u.latest()[0],'v4.7.0')
         with self.assertRaises(ValueError):u.version('v3.9.0/other')
     def test_hold(self):
         for mode in ['live','demo','paper']:

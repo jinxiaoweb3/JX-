@@ -35,11 +35,11 @@ dialog h2{margin:10px 0}dialog ul{padding-left:19px;line-height:1.8}dialog li::m
 dialog textarea{width:100%;resize:vertical;font:inherit;font-size:16px;border-radius:16px;border:1px solid #345064;color:var(--ink);background:var(--bg);padding:12px}
 #thread article{padding:13px 0;border-bottom:1px solid #293c52;overflow-wrap:anywhere;white-space:pre-wrap}#thread button{padding:2px 10px;min-height:28px;font-size:12px}#thread p{margin-top:5px}dialog button[aria-pressed=true]{background:var(--mint);color:#06221c}
 #diagnosis{padding:8px 0;white-space:pre-line}#health{flex:1}#oneX{margin-bottom:7px}
-[hidden]{display:none!important}pre,#release{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}#gate{max-width:430px;margin:12vh auto}#gate a{color:#32c998}#emoji button{padding:7px}#curve{width:100%;height:auto}article{padding:14px 0;border-bottom:1px solid #71829a44}</style></head>
-<body><section id="gate"><h1>JX · 模拟研究室</h1><p><a href="https://jx-paper-beta.gabledanchor1024.chatgpt.site/signin-with-chatgpt?return_to=%2F" target="_top">用 ChatGPT 已验证邮箱登录</a></p><p>网页首次激活填写邀请码。独立端请从网页登录后进入「我的」生成设备验证码。</p><input id="pin" placeholder="邀请码或设备验证码"><button class="primary wide gap" id="login">登录并激活</button><p id="error"></p></section><main hidden>
-<header><div class="row"><div class="mark">JX</div><div><h1>JX 自动交易机器人</h1><small>移动版 · v4.5.0</small></div></div><span class="tag" id="badge">本地模拟</span></header>
-<button id="bulletin"><span>V4.5 公告</span>AI 扫描 · 回测与账号反馈<em>查看反馈 ›</em></button>
-<dialog id="news"><div class="spread"><span class="tag">JX · 4.5.0</span><button id="dismiss">关闭</button></div>
+[hidden]{display:none!important}pre,#release{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}#gate{max-width:430px;margin:12vh auto}#gate a{color:#32c998}#emoji button{padding:7px}#curve{width:100%;height:auto}article{padding:14px 0;border-bottom:1px solid #71829a44}#composer{width:min(96vw,680px);max-height:94dvh;overflow:auto}#draft,#invites{width:100%;padding:14px;border-radius:16px;background:var(--soft);font:inherit;color:var(--ink);resize:vertical;box-sizing:border-box}#draft{min-height:36vh}#legend46,#stickers,.tools46{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}#legend46 span{font-size:12px}#release img,#preview{width:100%;display:block;margin-top:12px;border-radius:14px}#release a{color:var(--mint);word-break:break-all}.tools46>*{flex:auto;padding:7px}#chart{height:285px}#tickets{display:flex;overflow:auto;gap:7px}#tickets button{white-space:nowrap;flex:none}body{overflow-x:hidden}</style></head>
+<body><section id="gate"><h1>JX · 模拟研究室</h1><p><a href="https://jx-paper-beta.gabledanchor1024.chatgpt.site/signin-with-chatgpt?return_to=%2Fpreview46" target="_top">用 ChatGPT 已验证邮箱登录</a></p><p>网页首次激活填写邀请码。独立端请从网页登录后进入「我的」生成设备验证码。</p><input id="pin" placeholder="邀请码或设备验证码"><button class="primary wide gap" id="login">登录并激活</button><p id="error"></p></section><main hidden>
+<header><div class="row"><div class="mark">JX</div><div><h1>JX 自动交易机器人</h1><small>移动版 · v4.6.0</small></div></div><span class="tag" id="badge">本地模拟</span></header>
+<button id="bulletin"><span>V4.6 公告</span>AI 扫描 · 回测与账号反馈<em>查看反馈 ›</em></button>
+<dialog id="news"><div class="spread"><span class="tag">JX · 4.6.0</span><button id="dismiss">关闭</button></div>
 <select id="editions"></select><p id="release"></p><pre id="counts"></pre>
 <div class="row grow gap"><button id="like">赞 · —</button><button id="dislike">踩 · —</button></div>
 <div class="spread"><h2 id="countMsg">公开评论</h2><button id="reloadMsg" class="tag">刷新</button></div>
@@ -60,37 +60,39 @@ dialog textarea{width:100%;resize:vertical;font:inherit;font-size:16px;border-ra
 <input id="lookup"  type="search" placeholder="输入合约片段，按回车或从下方选择" aria-label="K线搜索">
 <div class="spread gap"><select id="pair"  aria-label="合约"><option>BTCUSDT</option></select><span id="change" class="muted">24h —</span></div>
 <div class="spread gap"><b class="ticker" id="price">—</b><div class="tabs" id="interval"><button class="on">1m</button><button>5m</button><button>15m</button></div></div>
-<canvas id="chart" aria-label="K 线及成交量"></canvas>
+<div class="tools46"><button id="minus">−</button><button id="plus">＋</button><button id="now46">回最新</button><select id="zone"><option value="0">UTC+0</option><option value="8">UTC+8</option></select></div>
+<canvas id="chart" aria-label="K 线及成交量"></canvas><div id="legend46"></div><small id="chartRange"></small><p class="hint" id="whale"></p><small id="latency"></small><p class="hint">拖动或双指缩放。保本含双边手续费，强平线按模拟逐仓和维持保证金率估算，缺少费率时用 0.5%。未模拟实际强平。</p>
 <div class="spread hint"><span id="source">等待行情</span><span id="chartinfo">末根可能未收盘</span></div>
 <div hidden><button id="long" class="primary" disabled>模拟做多</button><button id="short" class="sell" disabled>模拟做空</button></div>
 <div class="hint" id="limitInfo"></div><div id="summary" class="hint"></div>
 </section>
-<section><div class="spread"><h2>当前持仓</h2><button id="close" hidden>模拟平仓</button></div><div id="position" class="muted">暂无持仓</div></section>
+<section><div class="spread"><h2>当前持仓</h2><button id="close" hidden>模拟平仓</button></div><div id="tickets"></div><div id="position" class="muted">暂无持仓</div></section>
 </div>
-<div data-view="行情" hidden>
+<div data-view="行情" hidden><section><h2>潜力币筛选器</h2><p class="hint">按 24 小时涨跌幅绝对值 60% 和成交额 40% 排名，仅用于观察。</p><div class="grid"><label>最低成交额 · 万 U<input id="liq46" type="number" value="500"></label><label>最低绝对涨跌幅 %<input id="pct46" type="number" value="3"></label></div><select id="dir46"><option value="0">涨跌双向</option><option value="1">上涨</option><option value="-1">下跌</option></select><p id="pickCount"></p><div id="picks"></div></section>
 <section><div class="spread"><h2>USDT 永续</h2><button id="refresh">刷新行情</button></div><input id="filter" placeholder="搜索合约，如 BTC" class="gap">
 <div id="order" class="tabs"><button class="on">涨幅榜</button><button>跌幅榜</button><button>成交额</button></div>
 <p class="hint" id="marketTiers"></p><div class="market hint"><span>合约 / 首档</span><span>最新价</span><span>24h 涨跌</span></div>
 <div id="markets"></div><button id="more" class="wide gap">显示更多</button></section></div>
 <div data-view="策略" hidden>
-<section><h2>自动模拟</h2><p class="hint">AI 分批轮扫全部可用合约。传统策略检查涨跌榜各前五。只读已收盘的 1m、5m、15m K 线，最多持有一个模拟仓位。切到后台后停止自动开仓。</p>
+<section><h2>自动模拟</h2><p class="hint">AI 分批轮扫全部可用合约。传统策略检查涨跌榜各前五。只读已收盘的 1m、5m、15m K 线，多合约并行，每个合约独立管理，模拟可出现负余额。切到后台后停止自动开仓。</p>
 <label class="gap">策略<select id="strategy"><option>榜单突破</option><option>榜单回踩</option><option>榜单反转</option><option>增仓突破</option><option>均价收复</option><option>窄幅放量</option><option>AI · 多周期融合</option></select></label><div class="hint" id="rule"></div>
-<div class="grid"><label>单仓保证金 U<input type="number" min="0.1" step="0.1" id="margin"></label><label>模拟杠杆 1–125×<input type="number" min="1" max="125" id="lev"></label><label>止盈涨跌幅 %<input type="number" step=".1" id="tp"></label><label>止损涨跌幅 %<input type="number" step=".1" id="sl"></label></div>
+<div class="grid"><label>单仓保证金 U<input type="number" step="any" id="margin"></label><label>模拟杠杆 1–125×<input type="number" min="1" max="125" id="lev"></label><label>止盈涨跌幅 %<input type="number" step=".1" id="tp"></label><label>止损涨跌幅 %<input type="number" step=".1" id="sl"></label></div>
 <label>反转离场 · 持仓满指定时间后检查<select id="hold"><option value="0">关闭</option><option value="15">15 分钟</option><option value="30">30 分钟</option><option value="60">60 分钟</option><option value="120">120 分钟</option></select></label>
-<p class="hint">在线按币安档位取低值，止损百分比 × 实际杠杆必须小于 100。离线演练仅用合成行情和演示档位。模拟不计算强平和实际资金费。反转离场仅前台运行。</p>
+<p class="hint">在线按币安档位取低值，仅实盘启用日预算、持仓上限和冷却。离线演练仅用合成行情和演示档位。模拟不计算强平和实际资金费。反转离场仅前台运行。</p>
 <button class="wide" id="fetchTier">重新获取币安档位</button>
 <button class="wide" id="oneX" hidden>缺档位时用练习杠杆 · 关</button>
 <p class="hint">仅在查不到该合约档位时生效。使用实时行情，使用本页申请的 1–125×，仅供模拟，不代表交易所实际上限。有效档位恢复后，新仓将重新使用设定的杠杆上限。</p>
 <p id="tierState"  class="hint">等待逐币档位</p>
 <button id="importTiers" class="wide">导入电脑导出的档位 JSON</button><input hidden id="tierFile" type="file" accept=".json">
 <button class="primary wide" id="save">应用到下次开仓</button><p id="scan" class="gap hint">自动模拟未启动</p></section>
-<section><h2>AI 信号排名</h2><pre id="ranks">启动后按批刷新</pre><h2>历史回测 · 当前合约</h2><p>使用已保存参数及当前档位，最近千根 1 分钟线，前 180 根预热。按下一根开盘成交，同根先止损，不模拟强平。初始 10,000 U。</p><label>单边手续费 %<input type="number" id="fees" value="0.05"></label><label>单边滑点 %<input type="number" id="slip" value="0.02"></label><button class="wide primary gap" id="testRun">比较三种模型</button><canvas id="curve" width="600" height="220"></canvas><pre id="results"></pre></section><section><h2>使用范围</h2><p class="hint">移动轻量版独立模拟，和电脑账户不互通。用最新成交价估算盈亏，开平各估算 0.05% 手续费。不模拟资金费、滑点或强平。断网、锁屏或关闭页面期间不会执行模拟止盈止损。模拟结果不代表实盘收益。</p></section></div>
-<div data-view="我的" hidden><section><h2 id="account"></h2><div id="device"><button id="pairCode">生成设备验证码</button><button id="revoke">撤销配对</button></div><pre id="codeOut"></pre><div id="admin"><h2>公告管理</h2><button id="invite">生成邀请码</button><input id="releaseVer" value="4.5.0"><textarea id="draft" placeholder="更新内容"></textarea><button id="publishNews">发布公告</button></div><button onclick="location.origin==='https://jx-paper-beta.gabledanchor1024.chatgpt.site'?location.assign('/signout-with-chatgpt?return_to=%2F'):location.reload()">退出账号</button></section>
+<section><h2>AI 信号排名</h2><p id="training" class="hint">自动读取历史 K 线，每次扫描按币种重新拟合。</p><pre id="ranks">启动后按批刷新</pre><h2>历史回测 · 当前合约</h2><p>使用已保存参数及当前档位，最近千根 1 分钟线，前 180 根预热。按下一根开盘成交，同根先止损，不模拟强平。初始 10,000 U。</p><label>单边手续费 %<input type="number" id="fees" value="0.05"></label><label>单边滑点 %<input type="number" id="slip" value="0.02"></label><button class="wide primary gap" id="testRun">比较三种模型</button><canvas id="curve" width="600" height="220"></canvas><pre id="results"></pre></section><section><h2>使用范围</h2><p class="hint">移动轻量版独立模拟，和电脑账户不互通。用最新成交价估算盈亏，开平各估算 0.05% 手续费。不模拟资金费、滑点或强平。断网、锁屏或关闭页面期间不会执行模拟止盈止损。模拟结果不代表实盘收益。</p></section></div>
+<div data-view="我的" hidden><section><h2 id="account"></h2><div id="device"><button id="pairCode">生成设备验证码</button><button id="revoke">撤销配对</button></div><pre id="codeOut"></pre><div id="admin"><h2>邀请测试者</h2><button id="invite">生成 10 个邀请码</button><button id="copy46">复制全部</button><p class="hint">每码限用一次，7 天有效。请分别私发给测试者。</p><textarea readonly id="invites" rows="5"></textarea><button class="wide primary gap" id="write">撰写公告</button></div>
+<dialog id="composer"><div class="spread"><h2>发布公告</h2><button id="cancel46">返回</button></div><label>版本号<input id="releaseVer" value="4.6.0"></label><div id="stickers"></div><textarea id="draft" maxlength="1500" placeholder="输入更新说明、链接或表情…"></textarea><div class="tools46"><input id="pickPhoto" type="file" accept="image/png,image/jpeg,image/webp" hidden><button id="photo">＋ 添加图片</button><button id="clearPhoto">移除图片</button><button id="link46">＋ 链接</button></div><img id="preview" hidden alt="配图预览"><button id="publishNews" class="primary wide">发布给所有用户</button></dialog><button onclick="location.origin==='https://jx-paper-beta.gabledanchor1024.chatgpt.site'?location.assign('/signout-with-chatgpt?return_to=%2F'):location.reload()">退出账号</button></section>
 <section><h2>模拟成交</h2><div id="stats"></div><div id="records"></div></section>
 <section><h2>备份与更新</h2><p class="hint" id="storage">模拟数据保存在本机浏览器。更新或更换浏览器前请先导出备份。</p>
 <div class="row grow gap"><button id="backup">导出备份</button><button id="restore">导入备份</button></div><input type="file" id="file" hidden accept=".json,application/json">
 <button id="check" class="wide primary">检查更新</button>
-<p class="hint gap" id="version">当前版本 4.5.0</p>
+<p class="hint gap" id="version">当前版本 4.6.0</p>
 <a id="download" href="https://github.com/jinxiaoweb3/JX-/releases/latest" target="_blank" rel="noopener">打开 GitHub 发布页</a></section>
 <section><h2>行情来源</h2><p class="hint">默认使用币安公开行情。若网络不通，可切换到独立演练账户体验功能。两种模式的模拟记录分开保存。</p><button id="offline" class="wide gap">切换到离线演练</button>
 <p class="hint">不需要密钥，不连接私人账户。请勿在网页输入 API 密钥。市场有风险，工具不提供投资建议。</p></section>
@@ -129,18 +131,21 @@ const api=betaURL+'/market/', repo='jinxiaoweb3/JX-', nameOK=x=>typeof x==='stri
 const rules=['涨榜做多、跌榜做空。5m 和 15m 均线同向，1m 量比 ≥1.6，突破前 8 根。','顺 5m 和 15m 趋势，1m 收盘重穿 EMA9，量比 ≥1.1。','逆榜方向，5m 趋势确认，1m RSI14 从 30/70 极值区返回，量比 ≥1.5，突破前 2 根。','顺 5m 趋势突破前 3 根，5m OI 增长至少 0.3%。仅在线。','顺 5m、15m 趋势穿回 20 根滚动量价均价。','前 8 根区间不超过 1.2%，顺 5m 趋势放量突破。','近邻和在线分类结合趋势与震荡状态，1m、5m、15m 方向一致才开仓。'];
 let pair='BTCUSDT',period='1m',market=[],bars=[],socket,gen=0,chartGen=0,feedGen=0,auto=false,runId=0,scanning=false,offline=false,prices=new Map(),nextScan=0,marketAt=0,limit=30,category=0,msgTimer,clock=0,retryAt=0;
 function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(msgTimer);msgTimer=setTimeout(()=>$('toast').hidden=true,3300)}
+function positions(){return state.pos?[state.pos,...(state.extra||[])]:[]}
+function findPos(s){return positions().find(x=>x.s===s)}
+function choosePos(s){let a=positions(),p=findPos(s);if(!p)return;state.pos=p;state.extra=a.filter(x=>x!==p)}
 function fresh(){return {capital:10000,wallet:10000,pos:null,history:[],wins:0,total:0,cfg:{margin:2,lev:3,tp:2,sl:1,strategy:6},cool:0}}
-function validCfg(c){return c&&Number.isInteger(c.strategy)&&c.strategy>=0&&c.strategy<=6&&Number.isInteger(c.lev)&&c.lev>=1&&c.lev<=125&&[c.tp,c.sl,c.margin].every(Number.isFinite)&&c.margin>=.1&&c.margin<=50&&c.tp>=.1&&c.tp<=50&&c.sl>=.1&&c.sl<=20}
+function validCfg(c){return c&&Number.isInteger(c.strategy)&&c.strategy>=0&&c.strategy<=6&&Number.isInteger(c.lev)&&c.lev>=1&&c.lev<=125&&[c.tp,c.sl,c.margin].every(Number.isFinite)&&c.margin>0&&c.tp>0&&c.sl>0}
 function checked(x){
  if(!x||!validCfg(x.cfg)||!Number.isFinite(x.wallet)||!Number.isFinite(x.cool)||!Number.isInteger(x.total)||!Number.isInteger(x.wins)||!Array.isArray(x.history)||x.history.length>300)throw Error();
  for(let t of x.history)if(!nameOK(t.s)||![1,-1].includes(t.d)||![t.net,t.exit,t.time].every(Number.isFinite))throw Error();
- let p=x.pos;if(p&&(!nameOK(p.s)||![1,-1].includes(p.d)||![p.entry,p.qty,p.tp,p.sl,p.margin,p.fee].every(v=>Number.isFinite(v)&&v>0)))throw Error();
- if(x.history.length&&Math.abs(x.cool-x.history[0].time-900000)<1000)x.cool=x.history[0].time+60000;
+ if(x.extra!=null&&!Array.isArray(x.extra))throw Error();let seen=new Set();for(let p of [x.pos,...(x.extra||[])].filter(Boolean)){if(seen.has(p.s))throw Error();seen.add(p.s);if(p&&(!nameOK(p.s)||![1,-1].includes(p.d)||![p.entry,p.qty,p.tp,p.sl,p.margin,p.fee].every(v=>Number.isFinite(v)&&v>0)))throw Error();
+ }if(x.history.length&&Math.abs(x.cool-x.history[0].time-900000)<1000)x.cool=x.history[0].time+60000;
  if(x.capital==null){x.wallet+=9950;x.capital=10000}
  if(x.capital!==10000)throw Error();
  return x
 }
-const key=()=>me.badge+(offline?'practice45':'phone45');
+const key=()=>me.badge+(offline?'practice46':'phone46');
 function persist(){try{localStorage.setItem(key(),JSON.stringify(state))}catch{$('storage').textContent='浏览器不允许本地存储，请在退出前导出备份。'}}
 function read(){try{let s=localStorage.getItem(key());if(s)return checked(JSON.parse(s))}catch{$('storage').textContent='本机存储不可用或旧数据异常，请使用导入导出。'}return fresh()}
 let state=read();
@@ -148,7 +153,7 @@ function tab(t){document.querySelectorAll('[data-view]').forEach(x=>x.hidden=x.d
 for(let b of $('nav').children)b.onclick=()=>tab(b.textContent);
 function fields(){$('hold').value=state.cfg.hold||0;for(let k of ['lev','tp','sl','margin'])$(k).value=state.cfg[k];$('strategy').selectedIndex=state.cfg.strategy;$('strategy').onchange();$('summary').textContent=state.cfg.margin+' U 保证金 · 申请 '+state.cfg.lev+'× · 止盈 '+state.cfg.tp+'% · 止损 '+state.cfg.sl+'%'}
 $('strategy').onchange=()=>$('rule').textContent=rules[$('strategy').selectedIndex];
-$('save').onclick=()=>{let c={strategy:$('strategy').selectedIndex,hold:+$('hold').value};for(let k of ['lev','tp','sl','margin'])c[k]=+$(k).value;if(!validCfg(c))return toast('检查参数：保证金 0.1–50，杠杆 1–125 整数，止盈 0.1–50%，止损 0.1–20%');stop();state.cfg=c;fields();persist();toast('参数已保存，自动模拟需重新启动')};
+$('save').onclick=()=>{let c={strategy:$('strategy').selectedIndex,hold:+$('hold').value};for(let k of ['lev','tp','sl','margin'])c[k]=+$(k).value;if(!validCfg(c))return toast('请输入正数，杠杆 1–125 整数');stop();state.cfg=c;fields();persist();$('auto').click();toast('参数已保存，已应用')};
 let boardState='请求中';
 function cause(e){
  return /^HTTP /.test(e.message)?e.message:e.name==='AbortError'?'超时':e.message==='cooldown'?'冷却中':e instanceof TypeError?'网络或跨域失败':'数据异常'
@@ -179,20 +184,23 @@ async function get(path){
 function quote(s){let q=prices.get(s);return q&&Date.now()-q.at<8000?q.v:null}
 function tick(s,v,at=Date.now()){
  if(!(v>0&&Number.isFinite(v))||Date.now()-at>8000||at>Date.now()+3000||at<(prices.get(s)?.at||0))return;
- prices.set(s,{v,at});let p=state.pos;
- if(p&&s===p.s&&!document.hidden){if((v-p.tp)*p.d>=0)exit('止盈');else if((v-p.sl)*p.d<=0)exit('止损')}
+ prices.set(s,{v,at});let p=findPos(s);
+ if(p&&s===p.s&&!document.hidden){if((v-p.tp)*p.d>=0)exit('止盈',p);else if((v-p.sl)*p.d<=0)exit('止损',p)}
 }
 function color(el,n){el.className=n>0?'up':n<0?'down':'muted'}
 function render(){
  let v=quote(pair),p=state.pos,m=p&&quote(p.s),pnl=p&&m?(m-p.entry)*p.d*p.qty:0;
- $('price').textContent=v?px(v):'—';$('balance').textContent=p&&!m?'—':fmt(state.wallet+pnl);
- $('float').textContent=p&&m?signed(pnl):'—';color($('float'),pnl);
- $('profit').textContent=signed(state.wallet-state.capital+(p?.fee||0));color($('profit'),state.wallet-state.capital+(p?.fee||0));
+ let all=positions(),known=all.every(t=>quote(t.s)),sum=all.reduce((r,t)=>r+((quote(t.s)||t.entry)-t.entry)*t.d*t.qty,0),real=state.wallet-state.capital+all.reduce((r,t)=>r+t.fee,0);
+ $('price').textContent=v?px(v):'—';$('balance').textContent=known?fmt(state.wallet+sum):'—';
+ $('float').textContent=known?signed(sum):'—';color($('float'),sum);
+ $('profit').textContent=signed(real);color($('profit'),real);
+ let tickets=$('tickets'),key=all.map(t=>t.s).join('/');
+ if(tickets.dataset.book!==key){tickets.dataset.book=key;tickets.replaceChildren();for(let t of all){let b=document.createElement('button');b.textContent=t.s;b.onclick=()=>{choosePos(t.s);selectPair(t.s);render()};tickets.append(b)}}
  $('long').disabled=$('short').disabled=!!p||!v;$('close').hidden=!p;$('close').disabled=!m;
  $('source').textContent=offline?'演练 · 合成价格':v?'最近报价 · '+new Date(prices.get(pair).at).toLocaleTimeString():'等待新报价';
  let lev=tier(pair,state.cfg),active=activeTiers(pair);
- $('limitInfo').textContent=pair+' · '+(lev?(offline?'演示 ':!active?'练习档位 ':'拟用 ')+lev+'×':active?'档位或金额不匹配':'缺档位，点策略 → 练习杠杆');
- $('tierState').textContent=offline?'演练上限 125×':active?((active===imported?'导入':'网页')+'档位 · '+new Date(active.time).toLocaleTimeString()):(tierBusy?'正在获取…':tierError+' · '+pair+' 无档位，可导入或开启 练习杠杆。');
+ $('limitInfo').textContent=pair+' · '+(lev?(offline?'演示 ':!active?'练习档位 ':'拟用 ')+lev+'×':active?'档位或金额不匹配':'等待有效档位');
+ $('tierState').textContent=offline?'演练上限 125×':active?((active===imported?'导入':'网页')+'档位 · '+new Date(active.time).toLocaleTimeString()):(tierBusy?'正在获取…':tierError+' · '+pair+' 无档位，可导入档位。');
  let pos=$('position');if(!p){pos.textContent='暂无持仓';return}
  pos.textContent=(p.practice?'[练习档位] ':'')+p.s+' · '+(p.d===1?'多':'空')+' · '+px(p.qty)+' 份'+(p.lev?' · '+p.lev+'×':'');
  let details=document.createElement('div');details.className='grid';
@@ -222,7 +230,7 @@ function parseTiers(raw){
  if(Array.isArray(x)){for(let row of x)walk(row,s);return}
  s=x.symbol??s;
  if(s&&nameOK(s)&&('maxOpenPosLeverage' in x||'initialLeverage' in x)){
- (map[s]??=[]).push([x.bracketNotionalFloor??x.notionalFloor,+(x.bracketNotionalCap??x.notionalCap),+(x.maxOpenPosLeverage??x.initialLeverage)]);return}
+ (map[s]??=[]).push([x.bracketNotionalFloor??x.notionalFloor,+(x.bracketNotionalCap??x.notionalCap),+(x.maxOpenPosLeverage??x.initialLeverage),+(x.bracketMaintenanceMarginRate??x.maintMarginRatio)]);return}
  for(let [k,v] of Object.entries(x))walk(v,nameOK(k)?k:s)
  }
  if(raw.success===false)throw Error();
@@ -276,17 +284,17 @@ $('tierFile').onchange=async e=>{
  }catch{toast('请导入刚从 JX 电脑端导出的有效档位文件')}
 };
 function enter(s,d,why){
- let c=state.cfg,v=quote(s);if(!v||state.pos)return toast('报价过期或已有仓位');
+ let c=state.cfg,v=quote(s);if(!v||findPos(s))return toast('报价过期或已有仓位');
  let lev=tier(s,c);if(!lev)return toast(activeTiers(s)?'档位无效或保证金过大，请检查设置':'请在策略页同步或导入有效档位');
- if(c.sl*lev>=100)return toast('止损百分比 × 杠杆须低于 100，当前 '+c.sl+'% × '+lev+'，请检查策略设置');
- let qty=c.margin*lev/v,fee=v*qty*.0005;if(c.margin+fee>state.wallet)return toast('模拟余额不足');
- state.wallet-=fee;state.pos={s,d,lev,practice:!offline&&!activeTiers(s),opened:Date.now(),hold:c.hold||0,style:c.strategy,entry:v,qty,margin:c.margin,fee,tp:v*(1+d*c.tp/100),sl:v*(1-d*c.sl/100)};persist();render();toast(why+' · '+s+(d===1?' 做多':' 做空'));subscribe()
+ let qty=c.margin*lev/v,fee=v*qty*.0005;if(!Number.isFinite(fee+qty+v*(c.tp+c.sl))||qty<=0)return toast('数量无效');
+ let rate=offline?null:activeTiers(s)?.tiers[s]?.find(([lo,hi])=>c.margin*lev>=+(lo||0)&&c.margin*lev<hi)?.[3];
+ state.wallet-=fee;if(state.pos)state.extra=[...(state.extra||[]),state.pos];state.pos={s,d,lev,mm:Number.isFinite(rate)&&rate>=0&&rate<1?rate:null,practice:!offline&&!activeTiers(s),opened:Date.now(),hold:c.hold||0,style:c.strategy,entry:v,qty,margin:c.margin,fee,tp:Math.max(Number.MIN_VALUE,v*(1+d*c.tp/100)),sl:Math.max(Number.MIN_VALUE,v*(1-d*c.sl/100))};persist();render();toast(why+' · '+s+(d===1?' 做多':' 做空'));subscribe()
 }
-function exit(reason){
- let p=state.pos,v=p&&quote(p.s);if(!v)return toast('暂无新报价，模拟平仓未执行');
+function exit(reason,p=state.pos){
+ let v=p&&quote(p.s);if(!v)return toast('暂无新报价，模拟平仓未执行');
  let net=p.qty*p.d*(v-p.entry)-p.fee-v*p.qty*.0005;
  state.wallet+=net+p.fee;state.total++;if(net>0)state.wins++;
- state.history.unshift({s:p.s,d:p.d,exit:v,net,time:Date.now(),reason});state.history=state.history.slice(0,300);state.pos=null;state.cool=Date.now()+60000;
+ state.history.unshift({s:p.s,d:p.d,exit:v,net,time:Date.now(),reason});state.history=state.history.slice(0,300);let keep=positions().filter(x=>x!==p);state.pos=keep.shift()||null;state.extra=keep;state.cool=0;draw();
  persist();render();historyView();toast(reason+' · 净盈亏 '+signed(net)+' U');subscribe()
 }
 $('close').onclick=()=>exit('手动平仓');
@@ -294,15 +302,76 @@ function historyView(){
  $('stats').textContent=state.total+' 笔 · 胜率 '+(state.total?fmt(100*state.wins/state.total,1)+'%':'—')+' · 保留最近 300 笔';$('records').replaceChildren();
  for(let t of state.history){let div=document.createElement('div'),line=document.createElement('div'),b=document.createElement('b'),sub=document.createElement('small');div.className='item';line.className='spread';line.textContent=t.s+(t.d===1?' 多':' 空');b.textContent=signed(t.net)+' U';color(b,t.net);line.append(b);sub.textContent=new Date(t.time).toLocaleString()+' · '+String(t.reason).slice(0,12)+' · '+px(t.exit);div.append(line,sub);$('records').append(div)}
 }
+let span46=46,scroll46=0,zone=8,pointers=new Map(),gesture;
+try{zone=localStorage.getItem('jx.zone')==='0'?0:8}catch{}
+const chart=$('chart');
+$('zone').value=zone;
+$('zone').onchange=()=>{zone=+$('zone').value;try{localStorage.setItem('jx.zone',zone)}catch{}draw()};
+function stamp46(t){return new Date(t+zone*3600000).toISOString().slice(5,16).replace('T',' ')}
+function zoom46(n,shift){span46=Math.min(240,Math.max(12,Math.round(n)));scroll46=Math.max(0,Math.min(bars.length-span46,Math.round(shift)));draw()}
+$('plus').onclick=()=>zoom46(span46*.75,scroll46);
+$('minus').onclick=()=>zoom46(span46*1.35,scroll46);
+$('now46').onclick=()=>zoom46(46,0);
+chart.style.touchAction='none';
+chart.onwheel=e=>{e.preventDefault();zoom46(span46*(e.deltaY>0?1.17:.85),scroll46)};
+function anchor(){
+ let a=[...pointers.values()];gesture={n:span46,k:scroll46,x:a[0],dist:Math.max(1,Math.abs(a[1]-a[0]))}
+}
+chart.onpointerdown=e=>{chart.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e.clientX);anchor()};
+chart.onpointermove=e=>{
+ if(!pointers.has(e.pointerId))return;
+ pointers.set(e.pointerId,e.clientX);let [x,y]=pointers.values();
+ if(y!=null)zoom46(gesture.n*gesture.dist/Math.max(1,Math.abs(y-x)),gesture.k);
+ else zoom46(span46,gesture.k+(x-gesture.x)*span46/Math.max(1,chart.clientWidth-65))
+};
+chart.onpointerup=chart.onpointercancel=chart.onlostpointercapture=e=>{pointers.delete(e.pointerId);anchor()};
+function levels46(p){
+ if(!p)return [];
+ let d=p.d,b=(p.entry+d*p.fee/p.qty)/(1-d*.0005);
+ let lev=p.lev||p.qty*p.entry/p.margin,mm=p.mm??.005;
+ let liq=p.entry*(1-d/lev)/(1-d*mm);
+ return [['开仓',p.entry,'#91b7ff'],['保本估',b,'#edce70'],['强平估',liq,'#ec87ff'],['止盈',p.tp,'#53e6b8'],['止损',p.sl,'#ff8886']].filter(x=>x[1]>0&&Number.isFinite(x[1]))
+}
+function positionLines(g,levels,W,y){
+ let legend=$('legend46');legend.replaceChildren();
+ for(let [name,v,color] of levels){
+ let el=document.createElement('span');el.textContent=name+' '+px(v);el.style.color=color;legend.append(el);
+ g.strokeStyle=color;g.setLineDash([4,3]);g.beginPath();g.moveTo(0,y(v));g.lineTo(W,y(v));g.stroke()
+ }
+ g.setLineDash([])
+}
+let whaleAt=0;
+async function whales(){
+ let s=pair,id=gen;whaleAt=Date.now();$('whale').textContent=offline?'离线演练无大户数据':'正在读取大户持仓…';if(offline)return;
+ try{
+ let v=await get('whales?symbol='+encodeURIComponent(s));
+ if(id!==gen||pair!==s)return;
+ let a=v.filter(x=>x.symbol===s&&Number.isFinite(+x.timestamp)&&+x.longAccount>=0&&+x.shortAccount>=0&&Number.isFinite(+x.longShortRatio)).sort((a,b)=>a.timestamp-b.timestamp);
+ let b=a.at(-1),p=a.at(-2);
+ if(!b||Math.abs(Date.now()+clock-b.timestamp)>900000)throw Error();
+ $('whale').textContent='大户仓位 · 5m　多 '+fmt(b.longAccount*100,1)+'%　空 '+fmt(b.shortAccount*100,1)+'%　多空比 '+fmt(+b.longShortRatio,2)+(p?'　比值变化 '+signed(b.longShortRatio-p.longShortRatio):'')+'　'+stamp46(+b.timestamp)+' UTC+'+zone
+ }catch{if(pair===s&&id===gen)$('whale').textContent='大户仓位暂无有效数据'}
+}
+setInterval(()=>{if(!document.hidden&&Date.now()-whaleAt>=60000)whales()},10000);
+function candidates(){
+ let min=Math.max(0,+$('liq46').value||0)*10000,pct=Math.max(0,+$('pct46').value||0),dir=+$('dir46').value;
+ let list=market.filter(t=>t.vol>=min&&Math.abs(t.pct)>=pct&&(!dir||Math.sign(t.pct)===dir)).map(t=>({...t,score:Math.round(60*Math.min(Math.abs(t.pct)/25,1)+40*Math.min(Math.log10(1+t.vol/1e6)/3,1))})).sort((a,b)=>b.score-a.score||b.vol-a.vol);
+ let box=$('picks');box.replaceChildren();$('pickCount').textContent='符合 '+list.length+' 个 · 显示前 20';
+ for(let t of list.slice(0,20)){let b=document.createElement('button');b.className='wide gap';b.textContent=t.s+'　'+fmt(t.pct,1)+'%　'+fmt(t.vol/10000,0)+'万 U　'+t.score+'分';b.onclick=()=>selectPair(t.s);box.append(b)}
+}
+for(let k of ['liq46','pct46','dir46'])$(k).oninput=candidates;
+
 function draw(){
  let c=$('chart'),w=c.clientWidth,h=c.clientHeight;if(!w)return;
  let r=Math.min(devicePixelRatio||1,3);c.width=w*r;c.height=h*r;let g=c.getContext('2d');g.scale(r,r);g.font='11px sans-serif';g.fillStyle='#97aec7';
  if(!bars.length){g.fillText('等待行情 · 可在「我的」切换离线演练',8,h/2);return}
- let a=bars.slice(-46),hi=Math.max(...a.map(x=>x[2])),lo=Math.min(...a.map(x=>x[3])),vol=Math.max(1,...a.map(x=>x[5]));
+ let end=Math.max(1,bars.length-scroll46),a=bars.slice(Math.max(0,end-span46),end),lines=levels46(findPos(pair)),hi=Math.max(...a.map(x=>x[2])),lo=Math.min(...a.map(x=>x[3])),vol=Math.max(1,...a.map(x=>x[5]));
+ if(lines.length){let pad=Math.max(hi-lo,hi*.0001)*.03;hi=Math.max(hi,...lines.map(x=>x[1]))+pad;lo=Math.min(lo,...lines.map(x=>x[1]))-pad}
  let W=w-65,step=W/Math.max(12,a.length),y=p=>12+(hi-p)/(hi-lo||1)*(h-68);
  for(let i=0;i<=3;i++){let n=hi-(hi-lo)*i/3;g.fillStyle='#2a3d55';g.fillRect(0,y(n),W,1);g.fillStyle='#96b0cd';g.fillText(px(n),W+5,y(n)+4,60)}
  a.forEach((b,i)=>{let x=step*(i+.5);g.fillStyle=b[4]>=b[1]?'#56e6b7':'#ff8886';g.fillRect(x,y(b[2]),1,Math.max(1,y(b[3])-y(b[2])));g.fillRect(x-step*.32,Math.min(y(b[1]),y(b[4])),step*.67,Math.max(1,Math.abs(y(b[1])-y(b[4]))));g.globalAlpha=.48;g.fillRect(x-step*.32,h-18,step*.67,-b[5]/vol*29);g.globalAlpha=1});
- g.fillStyle='#9ab1c9';for(let i of [0,Math.floor(a.length/2),a.length-1])g.fillText(new Date(a[i][0]).toTimeString().slice(0,5),Math.max(0,i*step-10),h-2);
+ positionLines(g,lines,W,y);$('chartRange').textContent=stamp46(a[0][0])+' — '+stamp46(a.at(-1)[0])+' UTC+'+zone;
+ g.fillStyle='#9ab1c9';for(let i of [0,Math.floor(a.length/2),a.length-1])g.fillText(stamp46(a[i][0]).slice(-5),Math.max(0,i*step-10),h-2);
 }
 window.onresize=draw;
 function fake(s,p,count=80){
@@ -310,8 +379,8 @@ function fake(s,p,count=80){
  return Array.from({length:count},(_,i)=>{let t=end-(count-1-i)*span,n=t/span,F=j=>base*(1+.008*Math.sin(j*.14)+.002*Math.cos(j*.84)+.001*Math.sin(j*2));let o=F(n-1),v=F(n);return [t,o,Math.max(o,v)*1.001,Math.min(o,v)*.999,v,20+10*Math.sin(i)+((n%13===0)?50:0),t+span-1]})
 }
 async function candles(s,p){
- if(offline)return fake(s,p);
- let raw=await get('klines?symbol='+encodeURIComponent(s)+'&interval='+p+'&limit=80');
+ if(offline)return fake(s,p,240);
+ let raw=await get('klines?symbol='+encodeURIComponent(s)+'&interval='+p+'&limit=240');
  if(!Array.isArray(raw)||!raw.length)throw Error();
  return raw.map(b=>{let a=b.slice(0,7).map(Number);if(a.length!==7||!a.every(Number.isFinite)||a[4]<=0)throw Error();return a})
 }
@@ -327,7 +396,7 @@ async function loadChart(){
  let id=++chartGen;
  try{let a=await candles(pair,period);if(id!==chartGen)return;
  for(let row of bars.slice(-2))if(row[0]>a.at(-1)[0])a=pushBar(a,row);
- bars=a;restAt=Date.now();restFail=0;restState='正常';draw()
+ if(scroll46&&bars.length&&a.at(-1)[0]>bars.at(-1)[0])scroll46=Math.min(Math.max(0,a.length-span46),scroll46+1);bars=a;restAt=Date.now();restFail=0;restState='正常';draw()
  }catch(e){
  if(id!==chartGen)return;
  restFail=Date.now();restState=/^HTTP /.test(e.message)?e.message:e.name==='AbortError'?'超时':'网络或跨域失败';
@@ -345,12 +414,12 @@ function subscribe(){
  if(id!==feedGen)return;
  wsAt=restFail?0:restAt;wsStatus=restFail?'等待重试':'服务端轮询'
  }
- setTimeout(pollBars,restFail?15000:5000)
+ setTimeout(pollBars,restFail?15000:2500)
  }
- setTimeout(pollBars,5000)
+ setTimeout(pollBars,2500)
 }
 function selectPair(s){
- if(!nameOK(s))return;pair=s;$('pair').value=s;bars=[];restState='请求中';restAt=restFail=0;draw();change();subscribe();loadChart();poll();tab('交易')
+ if(!nameOK(s))return;pair=s;choosePos(s);scroll46=0;$('legend46').replaceChildren();whales();$('pair').value=s;bars=[];restState='请求中';restAt=restFail=0;draw();change();subscribe();loadChart();poll();tab('交易')
 }
 function narrow(){
  let q=$('lookup').value.trim().toUpperCase().replace('/','');
@@ -370,7 +439,7 @@ function change(){
  let row=market.find(x=>x.s===pair);$('change').textContent=row?'24h '+fmt(row.pct,2)+'%':'24h —';color($('change'),row?.pct)
 }
 function sorted(which){return market.slice().sort((a,b)=>which===2?b.vol-a.vol:which===1?a.pct-b.pct:b.pct-a.pct)}
-function showMarket(){
+function showMarket(){candidates();
  let book=Object.fromEntries(market.map(x=>[x.s,activeTiers(x.s)?.tiers[x.s]]));
  let count=market.filter(x=>book[x.s]?.[0]?.[2]).length;
  $('marketTiers').textContent=offline?'演练档位 125×':tierBusy&&!count?'正在同步档位…':marketAt?'有行情的 USDT 永续 · 档位覆盖 '+count+'/'+market.length:'等待行情';
@@ -400,13 +469,13 @@ $('refresh').onclick=async()=>{$('refresh').disabled=true;await refresh();setTim
 let polling=false;
 async function poll(){
  if(document.hidden||polling)return;polling=true;let id=gen;
- try{for(let s of new Set([pair,state.pos?.s].filter(Boolean))){
- if(id!==gen)return;
- if(offline){tick(s,fake(s,'1m').at(-1)[4]*(1+.0006*Math.sin(Date.now()/3000)));continue}
- if(Date.now()-(prices.get(s)?.at||0)<2000)continue;
- let t=await get('ticker/price?symbol='+encodeURIComponent(s));if(id!==gen)return;
- if(t.symbol===s&&Number.isFinite(+t.time))tick(s,+t.price,+t.time-clock)
- }}catch{}finally{if(id===gen)polling=false}
+ try{
+ let symbols=new Set([pair,...positions().map(t=>t.s)]);
+ if(offline){for(let s of symbols)tick(s,fake(s,'1m').at(-1)[4]*(1+.0006*Math.sin(Date.now()/3000)));return}
+ let t0=performance.now(),raw=await get('prices');if(id!==gen)return;
+ $('latency').textContent='行情请求往返 '+Math.round(performance.now()-t0)+' ms · 非成交延迟';
+ for(let q of raw)if(symbols.has(q.symbol)&&Number.isFinite(+q.time))tick(q.symbol,+q.price,+q.time-clock)
+ }catch{$('latency').textContent='等待有效行情'}finally{if(id===gen)polling=false}
 }
 function ema(a,n){return a.reduce((v,x)=>v+(x-v)*2/(n+1))}
 function rsi(a){let up=0,down=0;for(let i=a.length-14;i<a.length;i++){let v=a[i]-a[i-1];up+=Math.max(0,v);down+=Math.max(0,-v)}return 100*up/(up+down||1)}
@@ -441,8 +510,7 @@ $('auto').onclick=()=>{if(auto){stop();return}auto=true;runId++;nextScan=0;$('au
 async function scan(){
  if(!auto||scanning||document.hidden||nextScan>Date.now())return;
  if(state.cfg.strategy===6)return sweep();
- if(state.pos){$('scan').textContent='已有持仓，等待平仓';return}
- if(Date.now()<state.cool){$('scan').textContent='自动开仓冷却剩余 '+Math.ceil((state.cool-Date.now())/1000)+' 秒';return}
+ 
  if(!marketAt||Date.now()-marketAt>75000){$('scan').textContent='等待有效榜单';return}
  const id=runId,style=state.cfg.strategy,end=Math.floor((Date.now()+clock-1500)/60000)*60000;
  nextScan=end+62000-clock;
@@ -453,8 +521,8 @@ async function scan(){
  let top=sorted(0).filter(t=>t.pct>0).slice(0,5),bottom=sorted(1).filter(t=>t.pct<0).slice(0,5),list=top.concat(bottom).filter(t=>Math.abs(t.pct)>=[5,3,6,2,2,1][style]).sort((a,b)=>Math.abs(b.pct)-Math.abs(a.pct));
  let checkedCount=0;
  for(let item of list){
- if(id!==runId||state.pos||document.hidden||Date.now()+clock-end>50000)return;
- let s=item.s,d=Math.sign(item.pct)*(style===2?-1:1);
+ if(id!==runId||document.hidden||Date.now()+clock-end>50000)return;
+ if(findPos(item.s))continue;let s=item.s,d=Math.sign(item.pct)*(style===2?-1:1);
  $('scan').textContent='扫描 '+s+' · '+(checkedCount+1)+' / '+list.length;
  try{
  let data=await Promise.all(['1m','5m','15m'].map(p=>candles(s,p)));
@@ -465,9 +533,9 @@ async function scan(){
  if(id!==runId||document.hidden)return;
  let close=data[0].filter(x=>x[6]<end).at(-1)[4];
  if(offline)tick(s,fake(s,'1m').at(-1)[4]);else{let t=await get('ticker/price?symbol='+encodeURIComponent(s));if(id!==runId)return;if(t.symbol===s&&Number.isFinite(+t.time))tick(s,+t.price,+t.time-clock)}
- if(id!==runId||document.hidden||state.pos||Date.now()<state.cool||Date.now()+clock-end>50000)return;
+ if(id!==runId||document.hidden||Date.now()+clock-end>50000)return;
  if(!quote(s)||Math.abs(quote(s)/close-1)>.002)continue;
- enter(s,d,'策略模拟');if(state.pos){$('scan').textContent='已模拟开仓 '+s;selectPair(s);return}
+ enter(s,d,'策略模拟');if(findPos(s))$('scan').textContent='已模拟开仓 '+s
  }
  }catch{}
  }
@@ -487,8 +555,8 @@ $('check').onclick=async()=>{
  $('version').textContent='正在检查…';
  try{let r=await fetch('https://api.github.com/repos/'+repo+'/releases/latest',{cache:'no-store',credentials:'omit',signal:deadline(10000)}),a=await r.json(),tag=a.tag_name;
  if(!/^v\d+\.\d+\.\d+$/.test(tag)||!a.assets.some(t=>t.name==='JX-Mobile.html'))throw Error();
- let newer=tag.slice(1).localeCompare('4.5.0','en',{numeric:true})>0;
- $('version').textContent=newer?'有新版本 '+tag+'，请先导出备份，下载新版后导入。':'当前已是最新版本 4.5.0';
+ let newer=tag.slice(1).localeCompare('4.6.0','en',{numeric:true})>0;
+ $('version').textContent=newer?'有新版本 '+tag+'，请先导出备份，下载新版后导入。':'当前已是最新版本 4.6.0';
  if(newer){$('download').href='https://github.com/'+repo+'/releases/download/'+tag+'/JX-Mobile.html';$('download').textContent='下载 '+tag+''}
  }catch{$('version').textContent='检查失败，请在 GitHub 发布页核对版本。'}
 };
@@ -496,15 +564,17 @@ async function init(){
  let id=++gen;polling=false;stop();state=read();market=[];marketAt=0;prices.clear();clock=0;fields();historyView();$('badge').textContent=offline?'离线演练':'本地模拟';$('offline').textContent=offline?'返回币安行情':'切换到离线演练';
  $('pair').replaceChildren(new Option(state.pos?.s||'BTCUSDT'));selectPair(state.pos?.s||'BTCUSDT');render();
  if(!offline){updateTiers();try{let t=Date.now(),stamp=await get('time');if(id!==gen)return;clock=stamp.serverTime-(t+Date.now())/2}catch{}}
- if(id===gen)refresh()
+ if(id===gen){await refresh();if(id===gen&&!document.hidden&&!auto)$('auto').click()}
 }
 $('offline').onclick=()=>{offline=!offline;init()};
-document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();feedGen++;socket?.close()}else{subscribe();refresh();loadChart();poll()}});
+let wasActive=false;document.addEventListener('visibilitychange',()=>{if(document.hidden){wasActive=auto;stop();feedGen++;socket?.close()}else{subscribe();refresh();loadChart();poll();if(wasActive&&!auto)$('auto').click()}});
 setInterval(()=>{if(!document.hidden)render()},250);
 let feeView=null,lastFee=0,lastTrend=0;
 async function manage(){
- let p=state.pos,now=Date.now();if(!p||document.hidden)return;
- if(!offline&&now-lastFee>=20000){
+ let pool=[state.pos,...(state.extra||[])].filter(Boolean),now=Date.now();
+ if(!pool.length||document.hidden)return;
+ let p=pool[Math.floor(now/1000)%pool.length];
+ if(!offline&&p===state.pos&&now-lastFee>=20000){
  lastFee=now;
  get('premiumIndex?symbol='+encodeURIComponent(p.s)).then(f=>{
  let rate=+f.lastFundingRate,mark=+f.markPrice,due=+f.nextFundingTime;
@@ -512,9 +582,9 @@ async function manage(){
  feeView={p,rate,due,at:now,net:-p.d*p.qty*mark*rate}
  }).catch(()=>{})
  }
- if(p.style===6&&p.hold&&now-p.opened>=p.hold*60000&&quote(p.s))return exit('AI 持仓到期');
- if(![15,30,60,120].includes(p.hold)||!p.opened||now-p.opened<p.hold*60000||now-lastTrend<15000)return;
- lastTrend=now;
+ if(p.style===6&&p.hold&&now-p.opened>=p.hold*60000&&quote(p.s))return exit('AI 持仓到期',p);
+ if(![15,30,60,120].includes(p.hold)||!p.opened||now-p.opened<p.hold*60000||now-(p.lastReview||0)<15000)return;
+ p.lastReview=now;
  try{
  let end=Math.floor((now+clock-1500)/60000)*60000;
  let [a,b,c]=await Promise.all([1,5,15].map(async n=>{
@@ -523,10 +593,10 @@ async function manage(){
  return rows.map(x=>x[4])
  }));
  let rev=v=>p.d*v.at(-1)<p.d*ema(v,9)&&p.d*ema(v,9)<p.d*ema(v,21);
- if(state.pos===p&&!document.hidden&&quote(p.s)&&Date.now()+clock-end<55000&&rev(b)&&(p.style===2?p.d*(rsi(a)-50)<0:([3,5].includes(p.style)||rev(c))))exit('趋势反转')
+ if((state.pos===p||state.extra?.includes(p))&&!document.hidden&&quote(p.s)&&Date.now()+clock-end<55000&&rev(b)&&(p.style===2?p.d*(rsi(a)-50)<0:([3,5].includes(p.style)||rev(c))))exit('趋势反转',p)
  }catch{}
 }
-setInterval(()=>{poll();scan();manage()},1000);
+setInterval(()=>{poll();scan();manage();for(let p of positions())if(p.style===6&&p.hold&&Date.now()-p.opened>=p.hold*60000&&!document.hidden&&quote(p.s))exit('AI 持仓到期',p)},1000);
 setInterval(updateTiers,300000);
 setInterval(()=>{if(!document.hidden&&!$('marketTiers').closest('[data-view]').hidden)showMarket()},15000);
 setInterval(()=>{if(!document.hidden)refresh()},60000);
@@ -563,7 +633,7 @@ function simulate(a,sigs,funds,c,key){
  let [t,o,h,l,v]=a[i],d=sigs[i-1][key];
  if(p)for(let f of funds)if(f.t>=t&&f.t<t+60000){let cost=p.q*p.d*f.rate*(f.mark||o);cash-=cost;carry-=cost}
  if(p&&(d===-p.d||c.hold&&i-p.i>=c.hold))close(o);
- if(!p&&d&&cash>c.margin*(1+c.lev*c.fee)){
+ if(!p&&d){
  let q=c.margin*c.lev/(o*(1+d*c.slip));p={q,d,i,initial:cash,v:fill(o,d,q)}
  }
  if(p){
@@ -585,28 +655,28 @@ async function sample(s,n,end){
  return checkedBars(offline?fake(s,'1m',n):await get('klines?symbol='+encodeURIComponent(s)+'&interval=1m&limit='+n),end)
 }
 async function sweep(){
- if(Date.now()<state.cool||!marketAt||Date.now()-marketAt>75000||Date.now()<retryAt)return;
+ if(!marketAt||Date.now()-marketAt>75000||Date.now()<retryAt)return;
  scanning=true;let id=runId,end=Math.floor((Date.now()+clock-1500)/60000)*60000;
  try{
  if(!queue.length){queue=market.slice().sort((a,b)=>Math.abs(b.pct)-Math.abs(a.pct)).map(m=>m.s);ranks=[];skipped=0}
- let names=state.pos?[state.pos.s]:queue.splice(0,3);
- let rows=(await Promise.all(names.map(async s=>{try{let a=await sample(s,240,end);return {s,...decideAI(a,a.length-1)}}catch{return null}}))).filter(Boolean).sort((a,b)=>b.score-a.score);
+ let names=queue.splice(0,5);
+ let rows=(await Promise.all(names.map(async s=>{try{let a=await sample(s,240,end);if(id!==runId)return null;$('training').textContent=s+' · '+a.length+' 根已收盘 1m · 136 组训练样本 · '+stamp46(a.at(-1)[0])+' UTC+'+zone;return {s,...decideAI(a,a.length-1)}}catch{return null}}))).filter(Boolean).sort((a,b)=>b.score-a.score);
  if(id!==runId||document.hidden||!auto)return;
  skipped+=names.length-rows.length;
- if(!state.pos)ranks=ranks.concat(rows).sort((a,b)=>b.score-a.score).slice(0,15);
+ ranks=ranks.concat(rows).sort((a,b)=>b.score-a.score).slice(0,15);
  $('ranks').textContent=ranks.map(x=>x.s+' · '+x.regime+' '+(x.d>0?'多':x.d<0?'空':'观察')+' '+x.score).join('\n');
  $('scan').textContent='本轮待扫 '+queue.length+' · 数据不足 '+skipped+' · 分数非胜率';
  for(let x of rows){
  if(!x.d||Date.now()+clock-end>55000)continue;
  let s=x.s;
- if(state.pos){if(state.pos.s===s&&state.pos.d===-x.d)exit('AI 反向共振');return}
+ let held=findPos(s);if(held){if(held.d===-x.d)exit('AI 反向共振',held);continue}
  if(!offline&&!activeTiers(s))continue;
  if(offline)tick(s,fake(s,'1m').at(-1)[4]);
  else{let q=await get('ticker/price?symbol='+encodeURIComponent(s));if(q.symbol!==s||!Number.isFinite(+q.time))continue;tick(s,+q.price,+q.time-clock)}
- if(id!==runId||!auto||document.hidden||state.pos||Date.now()<state.cool||Date.now()+clock-end>55000)return;
- enter(s,x.d,'AI 共振');if(state.pos){selectPair(s);return}
+ if(id!==runId||!auto||document.hidden||Date.now()+clock-end>55000)return;
+ enter(s,x.d,'AI 共振');if(findPos(s))draw()
  }
- }catch{$('scan').textContent='数据不可用，跳过本批'}finally{scanning=false;nextScan=Date.now()+(state.pos?15000:1800)}
+ }catch{$('scan').textContent='数据不可用，跳过本批'}finally{scanning=false;nextScan=Date.now()+1000}
 }
 async function backtest(){
  let s=pair,id=gen,c={...state.cfg,fee:+$('fees').value/100,slip:+$('slip').value/100},end=Math.floor((Date.now()+clock-1500)/60000)*60000;
@@ -614,7 +684,7 @@ async function backtest(){
  let ctx=$('curve').getContext('2d');ctx.clearRect(0,0,600,220);
  try{
  c.lev=tier(s,c);
- if(!c.lev||!offline&&!activeTiers(s)||c.lev*c.sl>=100||![c.fee,c.slip].every(x=>x>=0&&x<=.05))throw Error('核查档位、止损及成本参数');
+ if(!c.lev||!offline&&!activeTiers(s)||![c.fee,c.slip].every(x=>x>=0&&x<=.05))throw Error('核查档位、止损及成本参数');
  let a=await sample(s,1000,end);
  let funds=offline?[]:await get('fundingRate?symbol='+encodeURIComponent(s)+'&startTime='+a[180][0]+'&endTime='+(end-1));
  if(id!==gen||s!==pair)throw Error('合约已切换');
@@ -627,14 +697,49 @@ async function backtest(){
  }).join('\n\n')
  }catch(e){$('results').textContent=e.message}finally{$('testRun').disabled=false}
 }
-let version='4.5.0',busy=false,cursor=0;
+let picture='';
+$('invite').onclick=async()=>{
+ $('invite').disabled=true;
+ try{let x=await service('invites');$('invites').value=x.codes.join('\n')}catch(e){toast(e.message)}finally{$('invite').disabled=false}
+};
+$('copy46').onclick=async()=>{let t=$('invites');t.select();try{await navigator.clipboard.writeText(t.value);toast('已复制')}catch{toast('请长按复制')}};
+$('write').onclick=()=>$('composer').showModal();
+$('cancel46').onclick=()=>$('composer').close();
+function insert46(t){let a=$('draft');a.setRangeText(t,a.selectionStart,a.selectionEnd,'end');a.focus()}
+for(let e of ['🔥','📢','⚠️','🚀','❤️','👏','🎉','📈','📉','👍']){
+ let b=document.createElement('button');b.textContent=e;b.onclick=()=>insert46(e);$('stickers').append(b)
+}
+$('link46').onclick=()=>{let l=prompt('粘贴 HTTPS 链接');if(!l)return;try{let u=new URL(l);if(u.protocol!=='https:'||u.username||u.password)throw Error();insert46('\n'+u.href+'\n')}catch{alert('仅支持 HTTPS 链接')}};
+$('photo').onclick=()=>$('pickPhoto').click();
+$('clearPhoto').onclick=()=>{picture='';$('preview').hidden=true;$('pickPhoto').value=''};
+$('pickPhoto').onchange=async e=>{
+ let f=e.target.files[0];if(!f)return;
+ $('publishNews').disabled=true;
+ try{
+ if(f.size>12000000||!['image/jpeg','image/png','image/webp'].includes(f.type))throw Error();
+ let pic=await createImageBitmap(f),c=document.createElement('canvas');
+ for(let n of [1280,900,600,420]){
+ let ratio=Math.min(1,n/Math.max(pic.width,pic.height));c.width=Math.max(1,Math.round(pic.width*ratio));c.height=Math.max(1,Math.round(pic.height*ratio));
+ let g=c.getContext('2d');g.fillStyle='white';g.fillRect(0,0,c.width,c.height);g.drawImage(pic,0,0,c.width,c.height);
+ let data=c.toDataURL('image/jpeg',.78);if(data.length<320000){picture=data;$('preview').src=data;$('preview').hidden=false;pic.close();return}
+ }throw Error()
+ }catch{alert('请选用 12MB 以内的 JPG、PNG 或 WebP 图片')}finally{$('publishNews').disabled=false}
+};
+function article46(x){
+ let el=$('release');el.replaceChildren();
+ for(let t of x.body.split(/(https:\/\/[^\s<>"，。]+)/g)){
+ try{let u=new URL(t);if(u.protocol!=='https:'||u.username||u.password)throw Error();let a=document.createElement('a');a.href=u.href;a.rel='noopener noreferrer';a.target='_blank';a.textContent=t;el.append(a)}catch{el.append(document.createTextNode(t))}
+ }
+ if(x.image){let i=document.createElement('img');i.src=x.image;i.alt='公告配图';el.append(i)}
+}
+let version='4.6.0',busy=false,cursor=0;
 async function feedback(action='read',params={}){
  if(busy)return;busy=true;
  try{
- let x=await service(action,{version,...params});if(params.latest&&x.list[0]?.version!==version){version=x.list[0].version;x=await service('read',{version})}
+ let x=await service(action,{version,rich:true,...params});if(params.latest&&x.list[0]?.version!==version){version=x.list[0].version;x=await service('read',{version,rich:true})}
  if(!params.cursor)$('thread').replaceChildren();
  $('editions').replaceChildren(...x.list.map(v=>new Option('V'+v.version,v.version)));$('editions').value=version;
- $('release').textContent=x.body;
+ article46(x);
  $('counts').textContent=x.list.map(v=>{let n=v.likes+v.dislikes;return v.version+'　'+(n?(100*v.likes/n).toFixed(1)+'% 好评':'暂无投票')+'　'+n+' 票 · '+v.total+' 条评论'}).join('\n');
  for(let [k,n,label] of [['like',x.likes,'赞'],['dislike',x.dislikes,'踩']]){$(k).textContent=label+' · '+n;$(k).disabled=!!x.mine}
  $('countMsg').textContent='公开评论 · '+x.total;
@@ -657,13 +762,13 @@ for(let [k,v] of [['like',1],['dislike',-1]])$(k).onclick=()=>{if(confirm('投�
 $('publish').onclick=()=>feedback('post',{body:$('comment').value});
 $('reloadMsg').onclick=()=>feedback();$('moreMsg').onclick=()=>feedback('read',{cursor});
 $('bulletin').onclick=()=>{$('news').showModal();feedback('read',{latest:true})};$('dismiss').onclick=()=>$('news').close();
-for(let k of ['pairCode','invite','revoke'])$(k).onclick=async()=>{
+for(let k of ['pairCode','revoke'])$(k).onclick=async()=>{
  if(k==='revoke'&&!confirm('注销所有设备？'))return;
  try{let x=await service(k==='pairCode'?'pair':k);$('codeOut').textContent=x.code?((k==='invite'?'一次性邀请码 · 7 天有效':'一次性设备验证码 · 5 分钟有效，请勿转发')+'\n'+x.code):'已撤销'}catch(e){$('codeOut').textContent=e.message}
 };
 $('publishNews').onclick=async()=>{
- if(!confirm('发布公告？同版本会更新原公告。'))return;
- try{let name=$('releaseVer').value.trim();await service('notice',{name,body:$('draft').value});version=name;$('bulletin').click()}catch(e){toast(e.message)}
+ if(!confirm('发布公告？将覆盖同版本的文字和配图。'))return;
+ try{let name=$('releaseVer').value.trim();await service('notice',{name,body:$('draft').value.trim()||(picture?'图片公告':''),image:picture});$('composer').close();version=name;$('bulletin').click()}catch(e){alert(e.message)}
 };
 $('testRun').onclick=backtest;
 $('boot').hidden=true;init();

@@ -24,6 +24,18 @@ def matches(query,names):
     q=query.strip().upper().replace('/','')
     return sorted({s for s in names if q in s},key=lambda s:(s!=q,s!=q+'USDT',not s.startswith(q),len(s),s))
 
+def reference_lines(p):
+    price=float(p['entry'])
+    d=p['d']
+    fee=.0005
+    be=p.get('breakEvenPrice')
+    liq=p.get('liquidationPrice')
+    if not liq and 'paper_mm' in p and p.get('margin')=='ISOLATED':
+        liq=price*(1-d/p['lev'])/(1-d*p['paper_mm'])
+    return [('开仓',price,'#79a7ff'),('保本' if be else '保本估',float(be or price*(1+d*fee)/(1-d*fee)),'#f6c552'),
+        ('强平估' if 'paper_mm' in p else '强平',float(liq or 0),'#db83e9'),
+        ('止盈',float(p.get('tp') or 0),'#4ddfb1'),('止损',float(p.get('sl') or 0),'#fc828f')]
+
 class Chart:
     def __init__(self,frame,ui,font,card,ink,muted,green,red):
         self.ui=ui
@@ -65,6 +77,16 @@ class Chart:
         self.c.bind('<Configure>',lambda _:self.draw())
         self.c.bind('<Motion>',self.hover)
         self.c.bind('<Leave>',lambda _:self.hover())
+        self.width46=60
+        self.shift=0
+        self.zone=tk.StringVar(value='UTC+8')
+        z=ttk.Combobox(line,textvariable=self.zone,values=('UTC+0','UTC+8'),state='readonly',width=7)
+        z.pack(side='left')
+        z.bind('<<ComboboxSelected>>',lambda _:self.draw())
+        self.c.bind('<MouseWheel>',lambda e:self.zoom(-10 if e.delta>0 else 10))
+        self.c.bind('<ButtonPress-1>',lambda e:setattr(self,'start46',(e.x,self.shift)))
+        self.c.bind('<B1-Motion>',self.pan)
+        self.c.bind('<Double-Button-1>',lambda e:self.zoom(0))
         self.stop=threading.Event()
         self.active=None
         self.gen=0
@@ -116,6 +138,7 @@ class Chart:
         if key!=self.key:
             self.stop.set()
             self.active=None
+            self.shift=0
             self.key=key
             self.rows=[]
             self.draw()
@@ -193,27 +216,56 @@ class Chart:
         if dirty:self.draw()
         self.timer=self.c.after(40,self.poll)
 
+    def zoom(self,change):
+        self.width46=max(12,min(99,self.width46+change)) if change else 60
+        if not change:self.shift=0
+        self.draw()
+
+    def pan(self,event):
+        if not hasattr(self,'start46'):return
+        x,k=self.start46
+        self.shift=k+round((event.x-x)*self.width46/max(1,self.c.winfo_width()-96))
+        self.draw()
+
+    def stamp46(self,t):
+        return time.gmtime(t/1000+(28800 if self.zone.get()=='UTC+8' else 0))
+
     def draw(self):
         c=self.c
         c.delete('all')
         w,h=c.winfo_width()-96,c.winfo_height()
         self.points=[]
         if not self.rows or w<80 or h<75:return
+        self.shift=max(0,min(len(self.rows)-self.width46,self.shift))
+        end=len(self.rows)-self.shift
+        start=max(0,end-self.width46)
+        rows=self.visible=self.rows[start:end]
+        overlays=[]
+        if self.key and self.key[1]=='UM':
+            for _,account,order in getattr(self.ui,'managed',{}).values():
+                if order.get('symbol')==self.key[0]:
+                    overlays.extend((str(account)+' '+name,v,col) for name,v,col in reference_lines(order) if v>0)
         top=31
         bottom=h-22
         base=top+(bottom-top)*.76
-        step=w/len(self.rows)
-        lo=min(r[3] for r in self.rows)
-        hi=max(r[2] for r in self.rows)
+        step=w/len(rows)
+        lo=min(r[3] for r in rows)
+        hi=max(r[2] for r in rows)
+        if overlays:
+            hi=max(hi,max(r[1] for r in overlays))
+            lo=min(lo,min(r[1] for r in overlays))
+            pad=max(hi-lo,hi*.001)*.04
+            lo-=pad
+            hi+=pad
         span=max(hi-lo,hi*.00001,1e-14)
         y=lambda p:top+(hi-p)*(base-top)/span
-        vol=max(max(r[5] for r in self.rows),1e-12)
+        vol=max(max(r[5] for r in rows),1e-12)
         for i in range(5 if h>180 else 3):
             a=i/(4 if h>180 else 2)
             v=hi-span*a
             c.create_line(0,y(v),w,y(v),fill=paint('#29394e'))
             c.create_text(w+6,y(v),anchor='w',text='%.8g'%v,font=self.font,fill=self.muted)
-        for i,r in enumerate(self.rows):
+        for i,r in enumerate(rows):
             t,o,high,low,close,v,_=r
             x=(i+.5)*step
             self.points.append(x)
@@ -222,15 +274,20 @@ class Chart:
             d=max(1,step*.32)
             c.create_rectangle(x-d,min(y(close),y(o)),x+d,max(y(close),y(o))+1,fill=col,outline='')
             c.create_rectangle(x-d,bottom,x+d,bottom-v/vol*(bottom-base-4),fill=paint('#28695f') if close>=o else paint('#804353'),outline='')
-            if i%max(1,len(self.rows)//8)==0 and x<w-20:
-                c.create_text(max(23,x),h-9,text=time.strftime('%H:%M',time.localtime(t/1000)),font=self.font,fill=self.muted)
-        if len(self.rows)>1:
+            if i%max(1,len(rows)//8)==0 and x<w-20:
+                c.create_text(max(23,x),h-9,text=time.strftime('%H:%M',self.stamp46(t)),font=self.font,fill=self.muted)
+        if len(rows)>1:
             for n,col in [(9,paint('#f5bf65')),(21,paint('#aa9aff'))]:
-                c.create_line(*[(x,y(p)) for x,p in zip(self.points,average(self.rows,n))],fill=col,width=1.4)
+                c.create_line(*[(x,y(p)) for x,p in zip(self.points,average(self.rows,n)[start:end])],fill=col,width=1.4)
         c.create_line(0,y(close),w,y(close),fill=self.muted,dash=(3,5))
         col=self.up if close>=o else self.down
         c.create_rectangle(w,y(close)-10,w+96,y(close)+10,fill=col,outline='')
         c.create_text(w+5,y(close),anchor='w',text='%.8g'%close,font=self.font,fill=paint('#0c131f'))
+        last=17
+        for name,v,col in sorted(overlays,key=lambda r:-r[1]):
+            c.create_line(0,y(v),w,y(v),fill=paint(col),dash=(5,3))
+            last=max(last+17,y(v))
+            c.create_text(6,last,text=name+' %.8g'%v,fill=paint(col),font=self.font,anchor='w')
         self.hover()
 
     def hover(self,event=None):
@@ -243,6 +300,6 @@ class Chart:
             x=self.points[i]
             for coords in [(x,24,x,c.winfo_height()-20),(0,event.y,c.winfo_width()-96,event.y)]:
                 c.create_line(*coords,fill=paint('#8299af'),dash=(3,4),tags='hover')
-        t,o,h,l,p,v,_=self.rows[i]
-        msg='%s   %s   开 %.8g    高 %.8g    低 %.8g    收 %.8g    量 %.6g'%(self.key[0],time.strftime('%m-%d %H:%M',time.localtime(t/1000)),o,h,l,p,v)
+        t,o,h,l,p,v,_=self.visible[i]
+        msg='%s   %s   开 %.8g    高 %.8g    低 %.8g    收 %.8g    量 %.6g'%(self.key[0],time.strftime('%m-%d %H:%M',self.stamp46(t)),o,h,l,p,v)
         c.create_text(1,12,text=msg,fill=self.up if p>=o else self.down,anchor='w',font=self.font,tags='hover')

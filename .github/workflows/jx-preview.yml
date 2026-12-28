@@ -1,7 +1,7 @@
 name: JX preview verification
 on:
   push:
-    branches: [jx-4.5-preview]
+    branches: [jx-4.6-preview]
 permissions:
   contents: read
 jobs:

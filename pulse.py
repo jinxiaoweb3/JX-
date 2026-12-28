@@ -250,6 +250,12 @@ def update_quote(p,mark,row=None):
     entry=float(p['entry'])
     margin=float((row or {}).get('positionInitialMargin') or 0) or entry*q/p['lev']
     pnl=float((row or {}).get('unRealizedProfit',p['d']*q*(mark-entry)))
+    if row:
+        for k in ('liquidationPrice','breakEvenPrice'):
+            try:
+                value=float(row.get(k,0))
+                p[k]=value if math.isfinite(value) and value>0 else None
+            except (ValueError,TypeError):p[k]=None
     p.update(mark=mark,margin_used=margin,pnl=pnl,roe=100*pnl/margin,quoted=time.time())
 
 def trade_record(p,exit_price,net,reason):
@@ -618,7 +624,7 @@ def choose(api,budget,result,cfg=None):
                 try:
                     preview=dict(proto)
                     lv,mm=size_fixed(preview,cfg,api.session.tiers.levels(s))
-                    if cfg.margin=='ISOLATED' and not isolated_ok(preview,lv,mm):
+                    if api.mode!='demo' and cfg.margin=='ISOLATED' and not isolated_ok(preview,lv,mm):
                         raise Halt('逐仓强平缓冲不足')
                 except Halt as e:
                     reasons[str(e)]+=1
@@ -636,7 +642,7 @@ def choose(api,budget,result,cfg=None):
                     if not tier:
                         reasons['逐币杠杆档位缺失或过期']+=1
                         continue
-                    if cfg.margin=='ISOLATED' and not isolated_ok(p,min(cfg.lev or tier[0],tier[0]),tier[1]):
+                    if api.mode!='demo' and cfg.margin=='ISOLATED' and not isolated_ok(p,min(cfg.lev or tier[0],tier[0]),tier[1]):
                         reasons['逐仓强平缓冲不足']+=1
                         continue
             return p
@@ -689,6 +695,7 @@ def streak_blocked(st,mode):
 
 def risk(st,cfg=None,mode='live'):
     cfg=cfg or Settings()
+    if mode in ("demo","paper"):return max(cfg.budget,1.0)
     if streak_blocked(st,mode):return 0.
     used=reserved(st)
     remaining=cfg.day_limit-max(0,st['start']-st['balance'])-used
@@ -906,7 +913,7 @@ def size_fixed(p,cfg,levels):
 
 def configure(api,p,cfg):
     held=holdings(api.st)
-    if len(held)>=cfg.slots or any(t['symbol']==p['symbol'] for t in held):raise Halt('已达持仓上限或重复合约')
+    if (api.mode not in ("demo","paper") and len(held)>=cfg.slots) or any(t['symbol']==p['symbol'] for t in held):raise Halt('已达持仓上限或重复合约')
     free=api.st['balance']-sum(float(t['q'])*t['entry']*(1/t['lev']+.003) for t in held)
     if api.mode=='paper':
         levels=api.session.tiers.levels(p['symbol'])
@@ -924,6 +931,7 @@ def configure(api,p,cfg):
         if not math.isfinite(lo) or not math.isfinite(hi) or not 0<=lo<hi or not 1<=limit<=1000 or not 0<=mm<1 or (i and lo<levels[i-1][1]):
             raise Halt('杠杆档位异常')
     if cfg.fixed:
+        if api.mode in ('demo','paper'):p['sizing']=(*p['sizing'][:2],float('inf'))
         lev,mm=size_fixed(p,cfg,levels)
     else:
         amount=D(p['q'])*D(str(p['entry']))
@@ -934,13 +942,17 @@ def configure(api,p,cfg):
     amount=float(p['q'])*p['entry']
     logging.info('%s · 账户 %02d · %d× · 名义 %.5f U · 预计初始保证金 %.5f U',p['symbol'],getattr(api,'num',0),lev,amount,amount/lev)
     p.update(margin=cfg.margin,lev=lev)
+    if api.mode=='paper':
+        p['paper_mm']=float(mm)
+        return True
     if not math.isfinite(free) or free<float(p['q'])*p['entry']*(1/lev+.003):raise Halt('可用保证金不足')
-    if cfg.margin=='ISOLATED' and not isolated_ok(p,lev,mm):
+    if api.mode!='demo' and cfg.margin=='ISOLATED' and not isolated_ok(p,lev,mm):
         raise Halt('逐仓止损距离超出估算强平缓冲，跳过')
     if api.mode!='paper':setup(api,p)
     return True
 
 def ready(st,cfg,mode="live"):
+    if mode in ("demo","paper"):return True
     return (len(holdings(st))<cfg.slots and risk(st,cfg,mode)>0 and time.time()>=st['cool']
             and (not cfg.daily or st['balance']-st['start']+1e-9<cfg.daily))
 
@@ -976,7 +988,7 @@ def send(m,p):
 
 def execute(pool,team,proto,cfg,cancel):
     orders={m:dict(proto,tag='jx'+uuid.uuid4().hex[:18]) for m in team}
-    if any(len(holdings(m.st))>=cfg.slots or any(x['symbol']==proto['symbol'] for x in holdings(m.st)) for m in team):return
+    if any((getattr(m,"mode","live") not in ("paper","demo") and len(holdings(m.st))>=cfg.slots) or any(x['symbol']==proto['symbol'] for x in holdings(m.st)) for m in team):return
     if any('start' in m.st and not ready(m.st,cfg,m.mode) for m in team):return
     if not batch(pool,team,lambda m:configure(m,orders[m],cfg),"开仓预检"):return
     if cfg.rule.news:

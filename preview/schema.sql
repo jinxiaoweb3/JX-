@@ -7,3 +7,10 @@ CREATE TABLE IF NOT EXISTS jx_ballots(version TEXT,uid TEXT,value INTEGER CHECK(
 CREATE TABLE IF NOT EXISTS jx_messages(id INTEGER PRIMARY KEY AUTOINCREMENT,version TEXT,uid TEXT,body TEXT,created INTEGER);
 CREATE INDEX IF NOT EXISTS jx_comment_idx ON jx_messages(version,id);
 CREATE TABLE IF NOT EXISTS jx_hearts(id INTEGER,uid TEXT,PRIMARY KEY(id,uid));
+CREATE TABLE `jx_media` (
+	`version` text PRIMARY KEY NOT NULL,
+	`image` text NOT NULL
+);
+
+--> statement-breakpoint
+INSERT OR IGNORE INTO jx_news VALUES('4.6.0','4.6 预览 · 新增大户持仓比例、潜力币筛选、图表缩放与持仓线。前台模拟支持多合约、无开仓冷却。模拟可出现负余额，结果不代表真实交易。',1);

@@ -13,7 +13,7 @@ class Release44(unittest.TestCase):
             self.assertEqual(p.ready(st,cfg,'live'),n<10)
             for mode in ('demo','paper'):
                 self.assertTrue(p.ready(st,cfg,mode))
-                self.assertFalse(p.ready(st,p.Settings(day_limit=1),mode))
+                self.assertTrue(p.ready(st,p.Settings(day_limit=1),mode))
         p.settle(st,st['balance']+1)
         self.assertTrue(p.streak_blocked(st,'live'))
         with patch('pulse.today',return_value='2099-10-03'):
@@ -35,7 +35,7 @@ class Release44(unittest.TestCase):
             with patch.object(bulletin.ui,'background',lambda w,b,fn,done:done(payload)):
                 w=bulletin.show(SimpleNamespace(root=root))
                 root.update_idletasks()
-                self.assertIn('V4.5',w.title())
+                self.assertIn('V4.6',w.title())
                 editor=next(b for f in w.winfo_children() for b in f.winfo_children() if isinstance(b,tk.Text) and b.cget('state')=='normal')
                 editor.insert('1.0','测试 👍')
                 self.assertIn('测试',editor.get('1.0','end'))
