@@ -55,10 +55,21 @@ assert.equal(migration.checked(migration.checked(legacy)).wallet,9998);
 const mobileTier=new Function('offline','allowOne','imported','tierData',src.slice(src.indexOf('function resolveTier'),src.indexOf('async function updateTiers'))+';return tier');
 const book={time:Date.now(),tiers:{ATUSDT:[[0,10000,50]]}},request={lev:125,margin:2};
 assert.equal(mobileTier(false,false,null,null)('ATUSDT',request),0);
-assert.equal(mobileTier(false,true,null,null)("ATUSDT",request),125);
+assert.equal(mobileTier(false,true,null,null)("ATUSDT",request),0);
 assert.equal(mobileTier(false,true,{time:Date.now(),tiers:{}},book)('ATUSDT',request),50);
 for (const n of [1,10,50,75,125]){
   assert.equal(mobileTier(true,false,null,null)('ATUSDT',{lev:n}),n);
-  assert.equal(mobileTier(false,true,null,null)('ATUSDT',{lev:n}),n);
+  assert.equal(mobileTier(false,true,null,null)('ATUSDT',{lev:n}),0);
 }
 console.log('Mobile migration, real tier priority and 1-125x practice checks passed');
+
+const ai=new Function(src.slice(src.indexOf('function checkedBars'),src.indexOf('let queue='))+';return {checkedBars,simulate,compareAI,decideAI}')();
+let bars45=Array.from({length:500},(_,i)=>[i*60000,100,100,100,100,5,(i+1)*60000-1]);
+let costs45={margin:10,lev:2,sl:5,tp:5,fee:.001,slip:0};
+let flat45=ai.simulate(ai.checkedBars(bars45,30000000),bars45.map(()=>({d:1})),[{t:12000000,rate:.01}],costs45,'d');
+assert.ok(Math.abs(flat45.net+.24)<1e-8);
+assert.throws(()=>ai.checkedBars(bars45.filter((_,i)=>i!==250),30000000));
+let wave45=bars45.map((b,i)=>[b[0],100,102,98,100+Math.sin(i/10),10,b[6]]);
+assert.deepEqual(ai.decideAI(wave45,280),ai.decideAI(wave45.slice(0,281),280));
+assert.equal(ai.compareAI(wave45,[],costs45).length,3);
+console.log('AI fees, funding, causal features and gaps passed');

@@ -85,10 +85,16 @@ def parse(data):
     return out
 
 class Tiers:
-    def __init__(self):self.snapshot=(0,{})
+    def __init__(self):
+        self.snapshot=(0,{})
+        self.pending=True
+        self.relay=None
+        self.old={}
     def levels(self,s):
         stamp,data=self.snapshot
-        return data.get(s,()) if stamp and 0<=time.time()-stamp<900 else ()
+        if s in data and stamp and 0<=time.time()-stamp<900:return data[s]
+        ts,rows=self.old.get(s,(0,()))
+        return rows if ts and 0<=time.time()-ts<900 else ()
     def get(self,s,amount):
         for lo,hi,lev,mm in self.levels(s):
             if lo<=amount<hi:return lev,mm
@@ -96,13 +102,24 @@ class Tiers:
     def run(self,stop,keys):
         while not stop.is_set():
             try:
-                book=download(keys)
-                self.snapshot=(time.time(),book)
-                logging.info('模拟档位 · %s · 已获取 %d 个合约', '币安只读' if keys else '币安网页',len(book))
+                via='币安只读' if keys else '币安网页'
+                try:book=download(keys)
+                except Exception as exc:
+                    if keys or not self.relay or getattr(exc,'code',0) in (418,429,451):raise
+                    book=parse(self.relay())
+                    via='JX 公共档位'
+                ts,prev=self.snapshot
+                now=time.time()
+                cache={**self.old,**{s:(ts,v) for s,v in prev.items()}}
+                self.old={s:v for s,v in cache.items() if s not in book and 0<=now-v[0]<900}
+                self.snapshot=(now,book)
+                logging.info('模拟档位 · %s · 已获取 %d 个合约', via,len(book))
                 delay=300
-            except Exception:
-                logging.warning('模拟档位同步失败 · 核对网络或在「数据源」配置只读档位。缺失或过期的合约不新开仓')
-                delay=90
+            except Exception as exc:
+                code=getattr(exc,'code',0)
+                logging.warning('模拟档位同步失败 · %s · 仅使用 15 分钟内的有效快照。请核查网络或只读数据源',('HTTP '+str(code)) if code else type(exc).__name__)
+                delay=1800 if code==418 else 300 if code==429 else 90
+            self.pending=False
             stop.wait(delay)
 
 def oi_delta(data,s,end):

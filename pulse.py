@@ -481,7 +481,9 @@ class Scanner:
         if self.api.mode=='paper' and getattr(getattr(self,'session',None),'tiers',None):
             symbols={s for g,s,m,t in jobs if eligible(g,m)}
             missing=sorted(s for s in symbols if not self.session.tiers.get(s,D(0)))
-            logging.info('全市场 %d · USDT 永续档位 %d/%d · 缺失或过期 %d %s',len(jobs),len(symbols)-len(missing),len(symbols),len(missing),' '.join(missing[:6]))
+            if getattr(self.session.tiers,'pending',False):
+                logging.info('全市场 %d · USDT 永续 %d · 首次同步档位中，未确认前跳过开仓',len(jobs),len(symbols))
+            else:logging.info('全市场 %d · USDT 永续档位 %d/%d · 缺失或过期 %d %s',len(jobs),len(symbols)-len(missing),len(symbols),len(missing),' '.join(missing[:6]))
         if self.early:
             def priority(job):
                 g,s,m,t=job

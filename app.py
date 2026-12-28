@@ -144,7 +144,7 @@ class App:
             icon=Path(sys.executable if getattr(sys,'frozen',False) else __file__).parent/'JX.ico'
             try:root.iconbitmap(default=str(icon));root.iconbitmap(str(icon))
             except tk.TclError:pass
-        root.title('JX 自动交易机器人 V4.4.0   |   币安合约全市场扫描')
+        root.title('JX 自动交易机器人 V4.5.0 预览   |   币安合约全市场扫描')
         root.configure(bg=BG)
         root.geometry('1160x800')
         root.minsize(995,680)
@@ -189,7 +189,7 @@ class App:
         roundrect(logo,39,39,13,GREEN)
         logo.create_line(5,21,12,21,16,10,22,29,26,17,29,21,34,21,width=3,fill=BG,joinstyle='round')
         tk.Label(top,text='JX 自动交易机器人',bg=BG,fg=TEXT,font=(FONT,18,'bold')).pack(side='left')
-        desktools.Capsule(top,'V4.4 公告',lambda:bulletin.show(self),primary=True,width=93).pack(side='left',padx=7)
+        desktools.Capsule(top,'V4.5 公告',lambda:bulletin.show(self),primary=True,width=93).pack(side='left',padx=7)
         desktools.btn(top,'添加 API',lambda:desktools.api(self,MODES[self.mode.get()]))
         self.pushbtn=desktools.btn(top,'消息推送',lambda:desktools.hooks(self))
         desktools.btn(top,'更新教程',lambda:desktools.help_page(self))
@@ -664,6 +664,8 @@ class App:
             for st in states:pulse.paper_capital(st)
         return states
     def start(self):
+        if bulletin.token and __import__('time').monotonic()>=bulletin.expires:
+            return bulletin.ui.messagebox.showwarning('登录过期','请核查持仓及保护单后重新登录。')
         if self.worker or self.querying or self.installing:return
         self.preview=[]
         mode=MODES[self.mode.get()]
@@ -696,6 +698,7 @@ class App:
         for w,_ in self.settings:w.config(state='disabled')
         self.snapshot=[]
         self.session=pulse.Session()
+        self.session.tiers.relay=bulletin.relay
         self.session.notice=self.channel.emit
         if mode=='paper':self.session.tier_keys=self.sources.get('币安')
         self.session.feeds={k:v for k,v in self.sources.items() if k in ('AiCoin','律动')}
@@ -830,5 +833,7 @@ if __name__=='__main__':
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('JX.Trading.Desktop')
     instance=WindowLock(BASE)
     if instance.acquire():
-        try:App(tk.Tk()).root.mainloop()
+        try:
+            root=tk.Tk()
+            if bulletin.launch(root):App(root).root.mainloop()
         finally:instance.close()

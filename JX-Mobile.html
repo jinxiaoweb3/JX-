@@ -35,20 +35,16 @@ dialog h2{margin:10px 0}dialog ul{padding-left:19px;line-height:1.8}dialog li::m
 dialog textarea{width:100%;resize:vertical;font:inherit;font-size:16px;border-radius:16px;border:1px solid #345064;color:var(--ink);background:var(--bg);padding:12px}
 #thread article{padding:13px 0;border-bottom:1px solid #293c52;overflow-wrap:anywhere;white-space:pre-wrap}#thread button{padding:2px 10px;min-height:28px;font-size:12px}#thread p{margin-top:5px}dialog button[aria-pressed=true]{background:var(--mint);color:#06221c}
 #diagnosis{padding:8px 0;white-space:pre-line}#health{flex:1}#oneX{margin-bottom:7px}
-</style></head>
-<body><main>
-<header><div class="row"><div class="mark">JX</div><div><h1>JX 自动交易机器人</h1><small>移动版 · v4.4.0</small></div></div><span class="tag" id="badge">本地模拟</span></header>
-<button id="bulletin"><span>V4.4 公告</span>练习杠杆与风控调整<em>查看反馈 ›</em></button>
-<dialog id="news"><div class="spread"><span class="tag">JX · 4.4.0</span><button id="dismiss">关闭</button></div>
-<h2>这次更新了什么？</h2>
-<ul><li>公开测试版仅供模拟，无需 API。初始本金 10,000 U，记录保存在此设备。</li>
-<li>离线演练和缺档位练习支持 1–125×。练习倍率不代表币安真实上限，不模拟实际强平。</li>
-<li>电脑实盘当日连续亏损 10 次暂停新开仓，原为 3 次。模拟及测试网取消连亏次数限制。每日金额预算和持仓风控仍有效。</li>
-<li>行情诊断分别显示历史、推送、榜单和档位。手机切到后台会暂停扫描。</li></ul>
+[hidden]{display:none!important}pre,#release{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}#gate{max-width:430px;margin:12vh auto}#gate a{color:#32c998}#emoji button{padding:7px}#curve{width:100%;height:auto}article{padding:14px 0;border-bottom:1px solid #71829a44}</style></head>
+<body><section id="gate"><h1>JX · 模拟研究室</h1><p><a href="https://jx-paper-beta.gabledanchor1024.chatgpt.site/signin-with-chatgpt?return_to=%2F" target="_top">用 ChatGPT 已验证邮箱登录</a></p><p>网页首次激活填写邀请码。独立端请从网页登录后进入「我的」生成设备验证码。</p><input id="pin" placeholder="邀请码或设备验证码"><button class="primary wide gap" id="login">登录并激活</button><p id="error"></p></section><main hidden>
+<header><div class="row"><div class="mark">JX</div><div><h1>JX 自动交易机器人</h1><small>移动版 · v4.5.0</small></div></div><span class="tag" id="badge">本地模拟</span></header>
+<button id="bulletin"><span>V4.5 公告</span>AI 扫描 · 回测与账号反馈<em>查看反馈 ›</em></button>
+<dialog id="news"><div class="spread"><span class="tag">JX · 4.5.0</span><button id="dismiss">关闭</button></div>
+<select id="editions"></select><p id="release"></p><pre id="counts"></pre>
 <div class="row grow gap"><button id="like">赞 · —</button><button id="dislike">踩 · —</button></div>
 <div class="spread"><h2 id="countMsg">公开评论</h2><button id="reloadMsg" class="tag">刷新</button></div>
-<textarea id="comment" maxlength="240" rows="3" placeholder="哪项改动好用？哪里需要改进？"></textarea>
-<div class="spread"><small>匿名公开 · 请勿填写密钥、账户或联系方式</small><button id="publish" class="primary">发布</button></div>
+<div id="emoji"></div><textarea id="comment" maxlength="240" rows="3" placeholder="哪项改动好用？哪里需要改进？"></textarea>
+<div class="spread"><small>账号公开 · 请勿填写密钥、账户或联系方式</small><button id="publish" class="primary">发布</button></div>
 <p class="hint gap" id="response" role="status"></p><div id="thread"></div><button id="moreMsg" class="wide" hidden>查看更早评论</button></dialog>
 <div id="boot"  class="hint">若一直停留在这里，请用 Safari 或 Chrome 打开 HTTPS 版，文件预览可能不执行脚本。</div>
 <div id="note" role="status"></div>
@@ -66,7 +62,7 @@ dialog textarea{width:100%;resize:vertical;font:inherit;font-size:16px;border-ra
 <div class="spread gap"><b class="ticker" id="price">—</b><div class="tabs" id="interval"><button class="on">1m</button><button>5m</button><button>15m</button></div></div>
 <canvas id="chart" aria-label="K 线及成交量"></canvas>
 <div class="spread hint"><span id="source">等待行情</span><span id="chartinfo">末根可能未收盘</span></div>
-<div class="row grow gap"><button id="long" class="primary" disabled>模拟做多</button><button id="short" class="sell" disabled>模拟做空</button></div>
+<div hidden><button id="long" class="primary" disabled>模拟做多</button><button id="short" class="sell" disabled>模拟做空</button></div>
 <div class="hint" id="limitInfo"></div><div id="summary" class="hint"></div>
 </section>
 <section><div class="spread"><h2>当前持仓</h2><button id="close" hidden>模拟平仓</button></div><div id="position" class="muted">暂无持仓</div></section>
@@ -77,29 +73,29 @@ dialog textarea{width:100%;resize:vertical;font:inherit;font-size:16px;border-ra
 <p class="hint" id="marketTiers"></p><div class="market hint"><span>合约 / 首档</span><span>最新价</span><span>24h 涨跌</span></div>
 <div id="markets"></div><button id="more" class="wide gap">显示更多</button></section></div>
 <div data-view="策略" hidden>
-<section><h2>自动模拟</h2><p class="hint">每分钟检查涨幅榜和跌幅榜各前 5 名。只读已收盘的 1m、5m、15m K 线，最多持有一个模拟仓位。切到后台后停止自动开仓。</p>
-<label class="gap">策略<select id="strategy"><option>榜单突破</option><option>榜单回踩</option><option>榜单反转</option><option>增仓突破</option><option>均价收复</option><option>窄幅放量</option></select></label><div class="hint" id="rule"></div>
+<section><h2>自动模拟</h2><p class="hint">AI 分批轮扫全部可用合约。传统策略检查涨跌榜各前五。只读已收盘的 1m、5m、15m K 线，最多持有一个模拟仓位。切到后台后停止自动开仓。</p>
+<label class="gap">策略<select id="strategy"><option>榜单突破</option><option>榜单回踩</option><option>榜单反转</option><option>增仓突破</option><option>均价收复</option><option>窄幅放量</option><option>AI · 多周期融合</option></select></label><div class="hint" id="rule"></div>
 <div class="grid"><label>单仓保证金 U<input type="number" min="0.1" step="0.1" id="margin"></label><label>模拟杠杆 1–125×<input type="number" min="1" max="125" id="lev"></label><label>止盈涨跌幅 %<input type="number" step=".1" id="tp"></label><label>止损涨跌幅 %<input type="number" step=".1" id="sl"></label></div>
 <label>反转离场 · 持仓满指定时间后检查<select id="hold"><option value="0">关闭</option><option value="15">15 分钟</option><option value="30">30 分钟</option><option value="60">60 分钟</option><option value="120">120 分钟</option></select></label>
 <p class="hint">在线按币安档位取低值，止损百分比 × 实际杠杆必须小于 100。离线演练仅用合成行情和演示档位。模拟不计算强平和实际资金费。反转离场仅前台运行。</p>
 <button class="wide" id="fetchTier">重新获取币安档位</button>
-<button class="wide" id="oneX">缺档位时用练习杠杆 · 关</button>
+<button class="wide" id="oneX" hidden>缺档位时用练习杠杆 · 关</button>
 <p class="hint">仅在查不到该合约档位时生效。使用实时行情，使用本页申请的 1–125×，仅供模拟，不代表交易所实际上限。有效档位恢复后，新仓将重新使用设定的杠杆上限。</p>
 <p id="tierState"  class="hint">等待逐币档位</p>
 <button id="importTiers" class="wide">导入电脑导出的档位 JSON</button><input hidden id="tierFile" type="file" accept=".json">
 <button class="primary wide" id="save">应用到下次开仓</button><p id="scan" class="gap hint">自动模拟未启动</p></section>
-<section><h2>使用范围</h2><p class="hint">移动轻量版独立模拟，和电脑账户不互通。用最新成交价估算盈亏，开平各估算 0.05% 手续费。不模拟资金费、滑点或强平。交易页的手动开仓仅作用于选中的合约。断网、锁屏或关闭页面期间不会执行模拟止盈止损。模拟结果不代表实盘收益。</p></section></div>
-<div data-view="我的" hidden>
+<section><h2>AI 信号排名</h2><pre id="ranks">启动后按批刷新</pre><h2>历史回测 · 当前合约</h2><p>使用已保存参数及当前档位，最近千根 1 分钟线，前 180 根预热。按下一根开盘成交，同根先止损，不模拟强平。初始 10,000 U。</p><label>单边手续费 %<input type="number" id="fees" value="0.05"></label><label>单边滑点 %<input type="number" id="slip" value="0.02"></label><button class="wide primary gap" id="testRun">比较三种模型</button><canvas id="curve" width="600" height="220"></canvas><pre id="results"></pre></section><section><h2>使用范围</h2><p class="hint">移动轻量版独立模拟，和电脑账户不互通。用最新成交价估算盈亏，开平各估算 0.05% 手续费。不模拟资金费、滑点或强平。断网、锁屏或关闭页面期间不会执行模拟止盈止损。模拟结果不代表实盘收益。</p></section></div>
+<div data-view="我的" hidden><section><h2 id="account"></h2><div id="device"><button id="pairCode">生成设备验证码</button><button id="revoke">撤销配对</button></div><pre id="codeOut"></pre><div id="admin"><h2>公告管理</h2><button id="invite">生成邀请码</button><input id="releaseVer" value="4.5.0"><textarea id="draft" placeholder="更新内容"></textarea><button id="publishNews">发布公告</button></div><button onclick="location.origin==='https://jx-paper-beta.gabledanchor1024.chatgpt.site'?location.assign('/signout-with-chatgpt?return_to=%2F'):location.reload()">退出账号</button></section>
 <section><h2>模拟成交</h2><div id="stats"></div><div id="records"></div></section>
 <section><h2>备份与更新</h2><p class="hint" id="storage">模拟数据保存在本机浏览器。更新或更换浏览器前请先导出备份。</p>
 <div class="row grow gap"><button id="backup">导出备份</button><button id="restore">导入备份</button></div><input type="file" id="file" hidden accept=".json,application/json">
 <button id="check" class="wide primary">检查更新</button>
-<p class="hint gap" id="version">当前版本 4.4.0</p>
+<p class="hint gap" id="version">当前版本 4.5.0</p>
 <a id="download" href="https://github.com/jinxiaoweb3/JX-/releases/latest" target="_blank" rel="noopener">打开 GitHub 发布页</a></section>
 <section><h2>行情来源</h2><p class="hint">默认使用币安公开行情。若网络不通，可切换到独立演练账户体验功能。两种模式的模拟记录分开保存。</p><button id="offline" class="wide gap">切换到离线演练</button>
 <p class="hint">不需要密钥，不连接私人账户。请勿在网页输入 API 密钥。市场有风险，工具不提供投资建议。</p></section>
 </div></main>
-<nav id="nav"><button class="on"><svg viewBox="0 0 24 24"><path d="M5 4v4m0 8v4M2 8h6v8H2zM15 2v3m0 9v4M12 5h6v9h-6zM22 10v10"/></svg>交易</button><button><svg viewBox="0 0 24 24"><path d="M2 18l6-7 5 4 8-11m-6 0h6v6"/></svg>行情</button><button><svg viewBox="0 0 24 24"><path d="M3 6h5m4 0h9M3 17h10m4 0h4"/><circle cx="10" cy="6" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>策略</button><button><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-3a8 6 0 0 1 16 0v3"/></svg>我的</button></nav>
+<nav id="nav" hidden><button class="on"><svg viewBox="0 0 24 24"><path d="M5 4v4m0 8v4M2 8h6v8H2zM15 2v3m0 9v4M12 5h6v9h-6zM22 10v10"/></svg>交易</button><button><svg viewBox="0 0 24 24"><path d="M2 18l6-7 5 4 8-11m-6 0h6v6"/></svg>行情</button><button><svg viewBox="0 0 24 24"><path d="M3 6h5m4 0h9M3 17h10m4 0h4"/><circle cx="10" cy="6" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>策略</button><button><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-3a8 6 0 0 1 16 0v3"/></svg>我的</button></nav>
 <div id="toast" role="status" hidden></div>
 <script>
 'use strict';
@@ -107,12 +103,34 @@ if(!Array.prototype.at)Object.defineProperty(Array.prototype,'at',{value:functio
 function deadline(ms){let c=new AbortController();setTimeout(()=>c.abort(),ms);return c.signal}
 
 const $=id=>document.getElementById(id), fmt=(n,k=4)=>Number(n).toFixed(k), signed=n=>(n>0?'+':'')+fmt(n), px=n=>Number(Number(n).toPrecision(8)).toString();
-const api='https://fapi.binance.com/fapi/v1/', repo='jinxiaoweb3/JX-', nameOK=x=>typeof x==='string'&&/^[\p{L}0-9_]{1,40}USDT$/u.test(x);
-const rules=['涨榜做多、跌榜做空。5m 和 15m 均线同向，1m 量比 ≥1.6，突破前 8 根。','顺 5m 和 15m 趋势，1m 收盘重穿 EMA9，量比 ≥1.1。','逆榜方向，5m 趋势确认，1m RSI14 从 30/70 极值区返回，量比 ≥1.5，突破前 2 根。','顺 5m 趋势突破前 3 根，5m OI 增长至少 0.3%。仅在线。','顺 5m、15m 趋势穿回 20 根滚动量价均价。','前 8 根区间不超过 1.2%，顺 5m 趋势放量突破。'];
+const betaURL='https://jx-paper-beta.gabledanchor1024.chatgpt.site',web=location.origin===betaURL;
+let token='',me=null;
+const access=()=>web?{}:{'X-JX-Device':token||'pairing'};
+async function service(action,params={}){
+ let r=await fetch(betaURL+'/feedback',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',...access()},credentials:web?'same-origin':'omit',body:JSON.stringify({action,...params}),signal:deadline(13000)});
+ let x=await r.json();if(!r.ok||x.error)throw Error(x.error||'请重新登录');return x
+}
+async function login(){
+ $('login').disabled=true;
+ try{
+ let code=$('pin').value.trim();
+ if(!web)token=(await service('redeem',{code})).token;
+ me=await service(web&&code?'activate':'me',{code});
+ if(!me.badge)throw Error('请先登录并激活');
+ $('account').textContent=me.badge;$('admin').hidden=!me.admin;$('device').hidden=!web;
+ $('gate').hidden=true;document.querySelector('main').hidden=false;$('nav').hidden=false;
+ startProgram()
+ }catch(e){$('error').textContent=e.message}finally{$('login').disabled=false}
+}
+$('login').onclick=login;
+if(web)login();
+function startProgram(){
+const api=betaURL+'/market/', repo='jinxiaoweb3/JX-', nameOK=x=>typeof x==='string'&&/^[\p{L}0-9_]{1,40}USDT$/u.test(x);
+const rules=['涨榜做多、跌榜做空。5m 和 15m 均线同向，1m 量比 ≥1.6，突破前 8 根。','顺 5m 和 15m 趋势，1m 收盘重穿 EMA9，量比 ≥1.1。','逆榜方向，5m 趋势确认，1m RSI14 从 30/70 极值区返回，量比 ≥1.5，突破前 2 根。','顺 5m 趋势突破前 3 根，5m OI 增长至少 0.3%。仅在线。','顺 5m、15m 趋势穿回 20 根滚动量价均价。','前 8 根区间不超过 1.2%，顺 5m 趋势放量突破。','近邻和在线分类结合趋势与震荡状态，1m、5m、15m 方向一致才开仓。'];
 let pair='BTCUSDT',period='1m',market=[],bars=[],socket,gen=0,chartGen=0,feedGen=0,auto=false,runId=0,scanning=false,offline=false,prices=new Map(),nextScan=0,marketAt=0,limit=30,category=0,msgTimer,clock=0,retryAt=0;
 function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(msgTimer);msgTimer=setTimeout(()=>$('toast').hidden=true,3300)}
-function fresh(){return {capital:10000,wallet:10000,pos:null,history:[],wins:0,total:0,cfg:{margin:2,lev:3,tp:2,sl:1,strategy:0},cool:0}}
-function validCfg(c){return c&&Number.isInteger(c.strategy)&&c.strategy>=0&&c.strategy<=5&&Number.isInteger(c.lev)&&c.lev>=1&&c.lev<=125&&[c.tp,c.sl,c.margin].every(Number.isFinite)&&c.margin>=.1&&c.margin<=50&&c.tp>=.1&&c.tp<=50&&c.sl>=.1&&c.sl<=20}
+function fresh(){return {capital:10000,wallet:10000,pos:null,history:[],wins:0,total:0,cfg:{margin:2,lev:3,tp:2,sl:1,strategy:6},cool:0}}
+function validCfg(c){return c&&Number.isInteger(c.strategy)&&c.strategy>=0&&c.strategy<=6&&Number.isInteger(c.lev)&&c.lev>=1&&c.lev<=125&&[c.tp,c.sl,c.margin].every(Number.isFinite)&&c.margin>=.1&&c.margin<=50&&c.tp>=.1&&c.tp<=50&&c.sl>=.1&&c.sl<=20}
 function checked(x){
  if(!x||!validCfg(x.cfg)||!Number.isFinite(x.wallet)||!Number.isFinite(x.cool)||!Number.isInteger(x.total)||!Number.isInteger(x.wins)||!Array.isArray(x.history)||x.history.length>300)throw Error();
  for(let t of x.history)if(!nameOK(t.s)||![1,-1].includes(t.d)||![t.net,t.exit,t.time].every(Number.isFinite))throw Error();
@@ -122,7 +140,7 @@ function checked(x){
  if(x.capital!==10000)throw Error();
  return x
 }
-const key=()=>offline?'jxPractice39':'jxPhone39';
+const key=()=>me.badge+(offline?'practice45':'phone45');
 function persist(){try{localStorage.setItem(key(),JSON.stringify(state))}catch{$('storage').textContent='浏览器不允许本地存储，请在退出前导出备份。'}}
 function read(){try{let s=localStorage.getItem(key());if(s)return checked(JSON.parse(s))}catch{$('storage').textContent='本机存储不可用或旧数据异常，请使用导入导出。'}return fresh()}
 let state=read();
@@ -147,9 +165,10 @@ function health(){
  !navigator.onLine?'设备处于离线状态':live&&restFail?'推送可用，正在积累新 K 线。历史不完整时自动扫描可能无法运行。':'若报告网络或跨域失败，浏览器未提供具体原因。可用系统浏览器检查网络和权限。',
  'HTTP 429/418 请等待冷却。若服务不可用，可在「我的」切换离线演练。'].join('\n')
 }
+function relay(path){return fetch(api+path,{headers:access(),credentials:web?'same-origin':'omit',signal:deadline(12000),redirect:'error',cache:'no-store'})}
 async function get(path){
  if(Date.now()<retryAt)throw Error('cooldown');
- let r=await fetch(api+path,{signal:deadline(9000),cache:'no-store',credentials:'omit'});
+ let r=await relay(path);
  if(r.status===429||r.status===418){
  let n=+(r.headers.get('Retry-After')||0);retryAt=Date.now()+1000*Math.max(n||0,r.status===418?1800:60);
  throttle='HTTP '+r.status;stop();$('note').textContent='行情限频，已停止自动开仓。请等待倒计时结束。';health()
@@ -187,7 +206,7 @@ function render(){
  pos.append(small)
 }
 let tierData=null,imported=null,tierBusy=false,allowOne=false,tierError='等待档位';
-try{imported=JSON.parse(localStorage.getItem('jxTier314')||'null');if(imported?.format!=='JX-tiers-1'||!imported?.tiers)imported=null}catch{imported=null}
+try{imported=JSON.parse(localStorage.getItem(me.badge+'jxTier45')||'null');if(imported?.format!=='JX-tiers-1'||!imported?.tiers)imported=null}catch{imported=null}
 $('oneX').onclick=()=>{
  if(offline)return toast('演练已有独立档位');
  stop();allowOne=!allowOne;
@@ -225,7 +244,7 @@ function resolveTier(rows,request,margin){
 function tier(s,c){
  if(offline)return Math.min(c.lev,125);
  let rows=activeTiers(s)?.tiers[s];
- if(!rows)return allowOne?Math.min(c.lev,125):0;
+ if(!rows)return 0;
  try{return resolveTier(rows,c.lev,c.margin)}catch{return 0}
 }
 function activeTiers(s){
@@ -237,7 +256,7 @@ async function updateTiers(){
  if(Date.now()<retryAt)return toast('请等待冷却结束');
  tierBusy=true;$('fetchTier').disabled=true;
  try{
- let r=await fetch('https://www.binance.com/bapi/futures/v1/friendly/future/common/brackets',{credentials:'omit',redirect:'error',cache:'no-store',signal:deadline(9000)});
+ let r=await relay('tiers');
  if(!r.ok){if([418,429].includes(r.status)){retryAt=Date.now()+(r.status===418?1800000:60000);throttle='档位 '+r.status;stop()}throw Error('HTTP '+r.status)}
  tierData={time:Date.now(),tiers:parseTiers(await r.json())}
  tierError='返回数据未覆盖该币';
@@ -251,7 +270,7 @@ $('tierFile').onchange=async e=>{
  let x=JSON.parse(await f.text());
  if(x.format!=='JX-tiers-1'||!Number.isFinite(x.time)||Math.abs(Date.now()-x.time)>=900000||x.time>Date.now()+3000||!x.tiers||!Object.keys(x.tiers).length)throw Error();
  for(let k of Object.keys(x.tiers))if(!nameOK(k)||!resolveTier(x.tiers[k],125,1))delete x.tiers[k];if(!Object.keys(x.tiers).length)throw Error();
- stop();imported=x;try{localStorage.setItem('jxTier314',JSON.stringify(x))}catch{}showMarket();toast('已导入快照，15 分钟有效。自动模拟需重新启动')
+ stop();imported=x;try{localStorage.setItem(me.badge+'jxTier45',JSON.stringify(x))}catch{}showMarket();toast('已导入快照，15 分钟有效。自动模拟需重新启动')
  }catch{toast('请导入刚从 JX 电脑端导出的有效档位文件')}
 };
 function enter(s,d,why){
@@ -268,7 +287,7 @@ function exit(reason){
  state.history.unshift({s:p.s,d:p.d,exit:v,net,time:Date.now(),reason});state.history=state.history.slice(0,300);state.pos=null;state.cool=Date.now()+60000;
  persist();render();historyView();toast(reason+' · 净盈亏 '+signed(net)+' U');subscribe()
 }
-$('long').onclick=()=>enter(pair,1,'手动模拟');$('short').onclick=()=>enter(pair,-1,'手动模拟');$('close').onclick=()=>exit('手动平仓');
+$('close').onclick=()=>exit('手动平仓');
 function historyView(){
  $('stats').textContent=state.total+' 笔 · 胜率 '+(state.total?fmt(100*state.wins/state.total,1)+'%':'—')+' · 保留最近 300 笔';$('records').replaceChildren();
  for(let t of state.history){let div=document.createElement('div'),line=document.createElement('div'),b=document.createElement('b'),sub=document.createElement('small');div.className='item';line.className='spread';line.textContent=t.s+(t.d===1?' 多':' 空');b.textContent=signed(t.net)+' U';color(b,t.net);line.append(b);sub.textContent=new Date(t.time).toLocaleString()+' · '+String(t.reason).slice(0,12)+' · '+px(t.exit);div.append(line,sub);$('records').append(div)}
@@ -284,9 +303,9 @@ function draw(){
  g.fillStyle='#9ab1c9';for(let i of [0,Math.floor(a.length/2),a.length-1])g.fillText(new Date(a[i][0]).toTimeString().slice(0,5),Math.max(0,i*step-10),h-2);
 }
 window.onresize=draw;
-function fake(s,p){
+function fake(s,p,count=80){
  let span=parseInt(p)*60000,end=Math.floor(Date.now()/span)*span,base=s==='BTCUSDT'?67000:s==='ETHUSDT'?2500:105;
- return Array.from({length:80},(_,i)=>{let t=end-(79-i)*span,n=t/span,F=j=>base*(1+.008*Math.sin(j*.14)+.002*Math.cos(j*.84)+.001*Math.sin(j*2));let o=F(n-1),v=F(n);return [t,o,Math.max(o,v)*1.001,Math.min(o,v)*.999,v,20+10*Math.sin(i)+((n%13===0)?50:0),t+span-1]})
+ return Array.from({length:count},(_,i)=>{let t=end-(count-1-i)*span,n=t/span,F=j=>base*(1+.008*Math.sin(j*.14)+.002*Math.cos(j*.84)+.001*Math.sin(j*2));let o=F(n-1),v=F(n);return [t,o,Math.max(o,v)*1.001,Math.min(o,v)*.999,v,20+10*Math.sin(i)+((n%13===0)?50:0),t+span-1]})
 }
 async function candles(s,p){
  if(offline)return fake(s,p);
@@ -415,17 +434,18 @@ function signal(data,style,d,end){
 }
 async function growing(s,end){
  if(offline||Date.now()<retryAt)return false;
- let r=await fetch('https://fapi.binance.com/futures/data/openInterestHist?period=5m&limit=4&symbol='+encodeURIComponent(s)+'&endTime='+end,{credentials:'omit',signal:deadline(5000)});
+ let r=await relay('oi?period=5m&limit=4&symbol='+encodeURIComponent(s)+'&endTime='+end);
  if(r.status===429||r.status===418){retryAt=Math.max(retryAt,Date.now()+(r.status===418?1800000:300000));throttle='OI '+r.status;stop();return false}
  if(!r.ok)return false;
  let a=(await r.json()).filter(x=>x.symbol===s&&x.timestamp<=end).sort((x,y)=>x.timestamp-y.timestamp);
  let x=a.at(-2),y=a.at(-1);
  return x&&y&&y.timestamp-x.timestamp===300000&&end-y.timestamp<=360000&&+x.sumOpenInterest>0&&Number.isFinite(+y.sumOpenInterest)&&y.sumOpenInterest/x.sumOpenInterest>=1.003
 }
-function stop(){auto=false;runId++;$('auto').textContent='启动自动模拟';$('scan').textContent='自动模拟已停止'}
+function stop(){queue=[];ranks=[];auto=false;runId++;$('auto').textContent='启动自动模拟';$('scan').textContent='自动模拟已停止'}
 $('auto').onclick=()=>{if(auto){stop();return}auto=true;runId++;nextScan=0;$('auto').textContent='暂停自动开仓';toast('仅前台自动模拟 · 扫描进度见策略页');scan()};
 async function scan(){
  if(!auto||scanning||document.hidden||nextScan>Date.now())return;
+ if(state.cfg.strategy===6)return sweep();
  if(state.pos){$('scan').textContent='已有持仓，等待平仓';return}
  if(Date.now()<state.cool){$('scan').textContent='自动开仓冷却剩余 '+Math.ceil((state.cool-Date.now())/1000)+' 秒';return}
  if(!marketAt||Date.now()-marketAt>75000){$('scan').textContent='等待有效榜单';return}
@@ -472,8 +492,8 @@ $('check').onclick=async()=>{
  $('version').textContent='正在检查…';
  try{let r=await fetch('https://api.github.com/repos/'+repo+'/releases/latest',{cache:'no-store',credentials:'omit',signal:deadline(10000)}),a=await r.json(),tag=a.tag_name;
  if(!/^v\d+\.\d+\.\d+$/.test(tag)||!a.assets.some(t=>t.name==='JX-Mobile.html'))throw Error();
- let newer=tag.slice(1).localeCompare('4.4.0','en',{numeric:true})>0;
- $('version').textContent=newer?'有新版本 '+tag+'，请先导出备份，下载新版后导入。':'当前已是最新版本 4.4.0';
+ let newer=tag.slice(1).localeCompare('4.5.0','en',{numeric:true})>0;
+ $('version').textContent=newer?'有新版本 '+tag+'，请先导出备份，下载新版后导入。':'当前已是最新版本 4.5.0';
  if(newer){$('download').href='https://github.com/'+repo+'/releases/download/'+tag+'/JX-Mobile.html';$('download').textContent='下载 '+tag+''}
  }catch{$('version').textContent='检查失败，请在 GitHub 发布页核对版本。'}
 };
@@ -497,6 +517,7 @@ async function manage(){
  feeView={p,rate,due,at:now,net:-p.d*p.qty*mark*rate}
  }).catch(()=>{})
  }
+ if(p.style===6&&p.hold&&now-p.opened>=p.hold*60000&&quote(p.s))return exit('AI 持仓到期');
  if(![15,30,60,120].includes(p.hold)||!p.opened||now-p.opened<p.hold*60000||now-lastTrend<15000)return;
  lastTrend=now;
  try{
@@ -517,53 +538,142 @@ setInterval(()=>{if(!document.hidden)refresh()},60000);
 setInterval(()=>{if(!document.hidden&&!offline&&Date.now()>=retryAt&&Date.now()-restAt>=60000&&Date.now()-restFail>=30000)loadChart()},15000);
 $('redial').onclick=async()=>{if(Date.now()<retryAt)return;wsDelay=2000;subscribe();loadChart();refresh();poll();updateTiers()};
 setInterval(health,1000);
-const betaURL='https://jx-paper-beta.gabledanchor1024.chatgpt.site';
-if(location.origin===betaURL)$('badge').title='公开模拟测试 · 本机独立账户';
-let vote=0,cursor=0,busyMsg=false,device='';
-function deviceKey(){
- if(device)return device;
- try{device=localStorage.getItem('jx44feedback')||''}catch{}
- if(!/^[a-f0-9]{48}$/.test(device)){
- device=Array.from(crypto.getRandomValues(new Uint8Array(24)),v=>v.toString(16).padStart(2,'0')).join('');
- try{localStorage.setItem('jx44feedback',device)}catch{}
- }
- return device
+function checkedBars(raw,end){
+ let a=raw.map(b=>b.slice(0,7).map(Number)).filter(b=>b[6]<end);
+ if(a.length<180||a.at(-1)[6]+1!==end||a.some((b,i)=>b.length!==7||!b.every(Number.isFinite)||b[0]%60000||b[6]!==b[0]+59999||b[3]<=0||b[5]<0||b[2]<Math.max(b[1],b[4])||b[3]>Math.min(b[1],b[4])||i&&b[0]-a[i-1][0]!==60000))throw Error('K 线缺失、过期或断档');
+ return a
 }
-async function feedback(action='read',params={}){
- if(busyMsg)return;
- busyMsg=true;
- $('response').textContent='正在同步…';
+function vector(a,i){
+ const ret=n=>{let j=i-((a[i][0]/60000+1)%n);return Math.tanh((a[j][4]/a[j-n][4]-1)*300/Math.sqrt(n))};
+ return [ret(1),ret(5),ret(15),Math.tanh(a[i][5]/Math.max(1e-9,a.slice(i-20,i).reduce((s,b)=>s+b[5],0)/20)-1)]
+}
+function decideAI(a,i){
+ let x=vector(a,i),train=[],w=[0,0,0,0];
+ for(let j=i-140;j<=i-5;j++){
+ let f=vector(a,j),y=Math.sign(a[j+5][4]-a[j][4]),dist=f.reduce((s,v,k)=>s+(v-x[k])**2,0);
+ train.push([dist,y]);let err=y-Math.tanh(f.reduce((s,v,k)=>s+v*w[k],0));
+ w=w.map((v,k)=>.99*v+.08*f[k]*err)
+ }
+ let knn=train.sort((u,v)=>u[0]-v[0]).slice(0,11).reduce((s,v)=>s+v[1],0)/11;
+ let lr=Math.tanh(x.reduce((s,v,k)=>s+v*w[k],0)),trend=(x[1]+x[2])/2;
+ let regime=Math.abs(trend)>.35?'趋势':'震荡',base=regime==='趋势'?trend:-x[0],score=.35*knn+.3*lr+.35*base;
+ let d=Math.abs(score)>=.32&&x.slice(0,3).every(v=>v*score>0)?Math.sign(score):0;
+ return {knn:Math.abs(knn)>.35?Math.sign(knn):0,lr:Math.abs(lr)>.35?Math.sign(lr):0,score:Math.round(100*Math.abs(score)),regime,d}
+}
+function simulate(a,sigs,funds,c,key){
+ let cash=10000,peak=cash,dd=0,p=null,n=0,fees=0,carry=0,slip=0,curve=[],wins=0;
+ function fill(v,d,q){let price=v*(1+d*c.slip),cost=q*price*c.fee;fees+=cost;cash-=cost;slip+=q*Math.abs(price-v);return price}
+ function close(v){let out=fill(v,-p.d,p.q);cash+=p.q*p.d*(out-p.v);wins+=+(cash>p.initial);n++;p=null}
+ for(let i=180;i<a.length;i++){
+ let [t,o,h,l,v]=a[i],d=sigs[i-1][key];
+ if(p)for(let f of funds)if(f.t>=t&&f.t<t+60000){let cost=p.q*p.d*f.rate*(f.mark||o);cash-=cost;carry-=cost}
+ if(p&&(d===-p.d||c.hold&&i-p.i>=c.hold))close(o);
+ if(!p&&d&&cash>c.margin*(1+c.lev*c.fee)){
+ let q=c.margin*c.lev/(o*(1+d*c.slip));p={q,d,i,initial:cash,v:fill(o,d,q)}
+ }
+ if(p){
+ let sl=p.v*(1-p.d*c.sl/100),tp=p.v*(1+p.d*c.tp/100);
+ if(p.d>0?l<=sl:h>=sl)close(p.d>0?Math.min(o,sl):Math.max(o,sl));
+ else if(p.d>0?h>=tp:l<=tp)close(tp);
+ else if(i===a.length-1)close(v)
+ }
+ let equity=cash+(p?p.q*p.d*(v-p.v):0);peak=Math.max(peak,equity);dd=Math.max(dd,1-equity/peak);curve.push(equity)
+ }
+ return {n,wins,fees,carry,slip,net:cash-10000,curve,dd}
+}
+function compareAI(a,f,c){
+ let signals=a.map((_,i)=>i>=179?decideAI(a,i):null);
+ return ['d','knn','lr'].map(k=>simulate(a,signals,f,c,k))
+}
+let queue=[],ranks=[],skipped=0;
+async function sample(s,n,end){
+ return checkedBars(offline?fake(s,'1m',n):await get('klines?symbol='+encodeURIComponent(s)+'&interval=1m&limit='+n),end)
+}
+async function sweep(){
+ if(Date.now()<state.cool||!marketAt||Date.now()-marketAt>75000||Date.now()<retryAt)return;
+ scanning=true;let id=runId,end=Math.floor((Date.now()+clock-1500)/60000)*60000;
  try{
- let r=await fetch((location.origin===betaURL||location.hostname==='127.0.0.1'||location.hostname==='localhost'&&location.port?location.origin:betaURL)+'/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:deviceKey(),action,...params}),credentials:'omit',signal:deadline(10000)});
- let x=await r.json();
- if(!r.ok||x.error||!Array.isArray(x.comments))throw Error(x.error||'同步失败');
- vote=x.mine;
- for(let [id,n,label,d] of [['like',x.likes,'赞',1],['dislike',x.dislikes,'踩',-1]]){
- $(id).textContent=label+' · '+n;$(id).setAttribute('aria-pressed',String(vote===d))}
- $('countMsg').textContent='公开评论 · '+x.total;
- if(!params.cursor)$('thread').replaceChildren();
- for(let t of x.comments){
- let block=document.createElement('article'),stamp=document.createElement('small'),msg=document.createElement('p'),head=document.createElement('div');
- head.className='spread';stamp.textContent=(t.mine?'我':'测试者')+' · '+new Date(t.created).toLocaleString();head.append(stamp);
- if(t.mine){let b=document.createElement('button');b.textContent='删除';b.onclick=()=>{if(confirm('删除这条公开评论？'))feedback('delete',{id:t.id})};head.append(b)}
- msg.textContent=t.body;block.append(head,msg);$('thread').append(block);cursor=t.id
+ if(!queue.length){queue=market.slice().sort((a,b)=>Math.abs(b.pct)-Math.abs(a.pct)).map(m=>m.s);ranks=[];skipped=0}
+ let names=state.pos?[state.pos.s]:queue.splice(0,3);
+ let rows=(await Promise.all(names.map(async s=>{try{let a=await sample(s,240,end);return {s,...decideAI(a,a.length-1)}}catch{return null}}))).filter(Boolean).sort((a,b)=>b.score-a.score);
+ if(id!==runId||document.hidden||!auto)return;
+ skipped+=names.length-rows.length;
+ if(!state.pos)ranks=ranks.concat(rows).sort((a,b)=>b.score-a.score).slice(0,15);
+ $('ranks').textContent=ranks.map(x=>x.s+' · '+x.regime+' '+(x.d>0?'多':x.d<0?'空':'观察')+' '+x.score).join('\n');
+ $('scan').textContent='本轮待扫 '+queue.length+' · 数据不足 '+skipped+' · 分数非胜率';
+ for(let x of rows){
+ if(!x.d||Date.now()+clock-end>55000)continue;
+ let s=x.s;
+ if(state.pos){if(state.pos.s===s&&state.pos.d===-x.d)exit('AI 反向共振');return}
+ if(!offline&&!activeTiers(s))continue;
+ if(offline)tick(s,fake(s,'1m').at(-1)[4]);
+ else{let q=await get('ticker/price?symbol='+encodeURIComponent(s));if(q.symbol!==s||!Number.isFinite(+q.time))continue;tick(s,+q.price,+q.time-clock)}
+ if(id!==runId||!auto||document.hidden||state.pos||Date.now()<state.cool||Date.now()+clock-end>55000)return;
+ enter(s,x.d,'AI 共振');if(state.pos){selectPair(s);return}
  }
- $('moreMsg').hidden=!x.more;
- if(action==='post')$('comment').value='';
- $('response').textContent=action==='post'?'已发布':action==='vote'?'反馈已更新':x.total?'每个浏览器一票，再点可取消。':'暂无评论，欢迎留下测试体验。'
- }catch(e){$('response').textContent=/^[\u4e00-\u9fff]/.test(e.message)?e.message:'反馈服务未连接，请打开公开测试页重试。';
- let link=document.createElement('a');link.href=betaURL+'/#news';link.textContent=' 打开测试页';link.target='_blank';link.rel='noopener';$('response').append(link)
- }finally{busyMsg=false}
+ }catch{$('scan').textContent='数据不可用，跳过本批'}finally{scanning=false;nextScan=Date.now()+(state.pos?15000:1800)}
 }
-$('like').onclick=()=>feedback('vote',{vote:vote===1?0:1});
-$('dislike').onclick=()=>feedback('vote',{vote:vote===-1?0:-1});
-$('publish').onclick=()=>{let body=$('comment').value.trim();if(body)feedback('post',{body});else $('response').textContent='请先填写评论'};
-$('reloadMsg').onclick=()=>feedback();
-$('moreMsg').onclick=()=>feedback('read',{cursor});
-$('bulletin').onclick=()=>{if($('news').showModal)$('news').showModal();else $('news').setAttribute('open','');feedback()};
-$('dismiss').onclick=()=>{if($('news').close)$('news').close();else $('news').removeAttribute('open')};
+async function backtest(){
+ let s=pair,id=gen,c={...state.cfg,fee:+$('fees').value/100,slip:+$('slip').value/100},end=Math.floor((Date.now()+clock-1500)/60000)*60000;
+ $('results').textContent='读取 '+s+'…';$('testRun').disabled=true;
+ let ctx=$('curve').getContext('2d');ctx.clearRect(0,0,600,220);
+ try{
+ c.lev=tier(s,c);
+ if(!c.lev||!offline&&!activeTiers(s)||c.lev*c.sl>=100||![c.fee,c.slip].every(x=>x>=0&&x<=.05))throw Error('核查档位、止损及成本参数');
+ let a=await sample(s,1000,end);
+ let funds=offline?[]:await get('fundingRate?symbol='+encodeURIComponent(s)+'&startTime='+a[180][0]+'&endTime='+(end-1));
+ if(id!==gen||s!==pair)throw Error('合约已切换');
+ let f=funds.map(v=>({t:+v.fundingTime,rate:+v.fundingRate,mark:+v.markPrice}));
+ if(f.some(v=>!Number.isFinite(v.rate+v.t)||v.mark<0))throw Error('资金费数据异常');
+ let models=compareAI(a,f,c),all=models.flatMap(x=>x.curve),lo=Math.min(...all),hi=Math.max(...all);
+ $('results').textContent=s+' · '+c.lev+'× · '+(a.length-180)+' 分钟 · '+(offline?'演练无资金费':'结算记录 '+f.length+' 条')+'\n'+models.map((m,i)=>{
+ ctx.strokeStyle=['#35deac','#ffb85c','#72aaff'][i];ctx.lineWidth=3;ctx.beginPath();m.curve.forEach((v,k)=>ctx.lineTo(k*598/(m.curve.length-1),210-200*(v-lo)/(hi-lo||1)));ctx.stroke();
+ return ['绿 · 融合','橙 · 近邻','蓝 · 在线分类'][i]+'　'+m.n+' 笔　净收益 '+signed(m.net)+' U　回撤 '+fmt(100*m.dd,3)+'%\n手续费 '+fmt(m.fees)+'　滑点 '+fmt(m.slip)+'　资金费 '+signed(m.carry)
+ }).join('\n\n')
+ }catch(e){$('results').textContent=e.message}finally{$('testRun').disabled=false}
+}
+let version='4.5.0',busy=false,cursor=0;
+async function feedback(action='read',params={}){
+ if(busy)return;busy=true;
+ try{
+ let x=await service(action,{version,...params});
+ if(!params.cursor)$('thread').replaceChildren();
+ $('editions').replaceChildren(...x.list.map(v=>new Option('V'+v.version,v.version)));$('editions').value=version;
+ $('release').textContent=x.body;
+ $('counts').textContent=x.list.map(v=>{let n=v.likes+v.dislikes;return v.version+'　'+(n?(100*v.likes/n).toFixed(1)+'% 好评':'暂无投票')+'　'+n+' 票 · '+v.total+' 条评论'}).join('\n');
+ for(let [k,n,label] of [['like',x.likes,'赞'],['dislike',x.dislikes,'踩']]){$(k).textContent=label+' · '+n;$(k).disabled=!!x.mine}
+ $('countMsg').textContent='公开评论 · '+x.total;
+ for(let t of x.comments){
+ let block=document.createElement('article'),stamp=document.createElement('small'),msg=document.createElement('p');
+ stamp.textContent=t.badge+' · '+new Date(t.created).toLocaleString();msg.textContent=t.body;block.append(stamp,msg);
+ let b=document.createElement('button');b.textContent='👍 '+t.hearts;b.disabled=!!t.liked;b.onclick=()=>feedback('like',{id:t.id});block.append(b);
+ if(t.mine||x.admin){let del=document.createElement('button');del.textContent='删除';del.onclick=()=>{if(confirm('删除公开评论？'))feedback('delete',{id:t.id})};block.append(del)}
+ $('thread').append(block);cursor=t.id
+ }
+ $('moreMsg').hidden=!x.more;if(action==='post')$('comment').value='';
+ $('response').textContent=x.mine?'已投票，无法更改。':'每个账号每个版本一票，提交后不可更改。'
+ }catch(e){$('response').textContent=e.message}finally{busy=false}
+}
+$('editions').onchange=()=>{version=$('editions').value;feedback()};
+for(let e of ['👍','👎','🔥','🚀','❤️','😂','👏','🤔','🐛','📈','📉','🙏']){
+ let b=document.createElement('button');b.textContent=e;b.onclick=()=>{let a=$('comment');a.setRangeText(e,a.selectionStart,a.selectionEnd,'end');a.focus()};$('emoji').append(b)
+}
+for(let [k,v] of [['like',1],['dislike',-1]])$(k).onclick=()=>{if(confirm('投票无法更改，确认？'))feedback('vote',{vote:v})};
+$('publish').onclick=()=>feedback('post',{body:$('comment').value});
+$('reloadMsg').onclick=()=>feedback();$('moreMsg').onclick=()=>feedback('read',{cursor});
+$('bulletin').onclick=()=>{$('news').showModal();feedback()};$('dismiss').onclick=()=>$('news').close();
+for(let k of ['pairCode','invite','revoke'])$(k).onclick=async()=>{
+ if(k==='revoke'&&!confirm('注销所有设备？'))return;
+ try{let x=await service(k==='pairCode'?'pair':k);$('codeOut').textContent=x.code?((k==='invite'?'一次性邀请码 · 7 天有效':'一次性设备验证码 · 5 分钟有效，请勿转发')+'\n'+x.code):'已撤销'}catch(e){$('codeOut').textContent=e.message}
+};
+$('publishNews').onclick=async()=>{
+ if(!confirm('发布公告？同版本会更新原公告。'))return;
+ try{let name=$('releaseVer').value.trim();await service('notice',{name,body:$('draft').value});version=name;$('bulletin').click()}catch(e){toast(e.message)}
+};
+$('testRun').onclick=backtest;
+$('boot').hidden=true;init();
 if(location.hash==='#news')$('bulletin').click();
-
-$('boot').hidden=true;
-init()
+if(['#device','#admin'].includes(location.hash))tab('我的');
+if(location.hash==='#lab')tab('策略');
+}
 </script></body></html>

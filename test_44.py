@@ -35,6 +35,6 @@ class Release44(unittest.TestCase):
             with patch.object(bulletin.ui,'background',lambda w,b,fn,done:done(payload)):
                 w=bulletin.show(SimpleNamespace(root=root))
                 root.update_idletasks()
-                self.assertIn('V4.4',w.title())
+                self.assertIn('V4.5',w.title())
                 self.assertTrue(any(getattr(b,'title',None)=='赞  2' for f in w.winfo_children() for b in f.winfo_children()))
         finally:root.destroy()
