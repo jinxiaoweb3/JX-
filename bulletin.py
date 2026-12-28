@@ -1,4 +1,4 @@
-"""JX 4.6 preview. Device session stays in process memory."""
+"""JX 4.6 stable. Device session stays in process memory."""
 import json,secrets,time,urllib.request,urllib.error,webbrowser
 import tkinter as tk
 from tkinter.scrolledtext import ScrolledText
