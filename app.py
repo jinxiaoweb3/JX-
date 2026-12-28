@@ -2,7 +2,7 @@ import os,sys,logging,threading,csv,json,queue,time
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog
-import pulse,updater,candles
+import pulse,updater,candles,shortcut,ruleui,strategies
 
 BASE=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'Pulse50Group'
 BASE.mkdir(parents=True,exist_ok=True)
@@ -127,7 +127,12 @@ class Feed(logging.Handler):
 class App:
     def __init__(self,root):
         self.root=root
-        root.title('JX 自动交易机器人 V3.5.1   |   币安合约全市场扫描')
+        self.rule=strategies.Rule()
+        if os.name=='nt':
+            icon=Path(sys.executable if getattr(sys,'frozen',False) else __file__).parent/'JX.ico'
+            try:root.iconbitmap(str(icon))
+            except tk.TclError:pass
+        root.title('JX 自动交易机器人 V3.6.0   |   币安合约全市场扫描')
         root.configure(bg=BG)
         root.geometry('1160x800')
         root.minsize(995,680)
@@ -169,7 +174,7 @@ class App:
         roundrect(logo,39,39,13,GREEN)
         logo.create_line(5,21,12,21,16,10,22,29,26,17,29,21,34,21,width=3,fill=BG,joinstyle='round')
         tk.Label(top,text='JX 自动交易机器人',bg=BG,fg=TEXT,font=(FONT,18,'bold')).pack(side='left')
-        tk.Label(top,text='   /   V3.5.1   ·   合约工作台    ·    1m   5m   15m',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
+        tk.Label(top,text='   /   V3.6.0   ·   合约工作台    ·    1m   5m   15m',bg=BG,fg=MUTED,font=(FONT,10)).pack(side='left')
         tk.Label(top,textvariable=self.status,bg=BG,fg=GREEN,font=(FONT,11,'bold')).pack(side='right')
         cards=tk.Frame(root,bg=BG)
         cards.pack(fill='x',padx=20,pady=(0,10))
@@ -228,6 +233,9 @@ class App:
         self.count=box(line,list(range(1,11)),4)
         self.count.bind('<<ComboboxSelected>>',self.changed)
         btn(line,'各户盈亏',self.details)
+        field(line,'策略')
+        self.rulebtn=btn(line,strategies.NAMES[0],lambda:ruleui.edit(self,BG,CARD,TEXT,GREEN,MUTED,FONT),'#155448',GREEN)
+        self.settings.append((self.rulebtn,'normal'))
         line=bar()
         field(line,'每笔止盈')
         self.kind=box(line,['自动 2R','价格幅度 %','毛利 USDT'],11)
@@ -252,15 +260,19 @@ class App:
         ttk.Entry(filters,textvariable=self.search,width=17,font=(FONT,10)).pack(side='left',padx=10)
         self.search.trace_add('write',lambda *_:self.render())
         tk.Checkbutton(filters,text='仅看有信号',variable=self.only,command=self.render,bg=BG,fg=TEXT,selectcolor=CARD,activebackground=BG,activeforeground=TEXT,font=(FONT,10)).pack(side='left')
+        self.board=tk.StringVar(value='全部合约')
+        select=ttk.Combobox(filters,textvariable=self.board,values=('全部合约','24h 涨榜','24h 跌榜'),width=10,state='readonly')
+        select.pack(side='left',padx=8)
+        select.bind('<<ComboboxSelected>>',lambda _:self.render())
         self.note=tk.StringVar(value='选择本地模拟，点击启动机器人即可开始')
         tk.Label(filters,textvariable=self.note,fg=MUTED,bg=BG,font=(FONT,10)).pack(side='right')
         style.configure('Treeview',background=CARD,fieldbackground=CARD,bordercolor=CARD,lightcolor=CARD,darkcolor=CARD,foreground=TEXT,rowheight=30,font=(FONT,10),borderwidth=0)
         style.configure('Treeview.Heading',background='#29374a',foreground=TEXT,font=(FONT,10,'bold'),relief='flat')
         style.map('Treeview',background=[('selected','#36526c')])
         tablebox=panel(self.body,fill='both',expand=True,padx=24,pady=8,pad=8)
-        names=['合约','市场','收盘价','RSI 14','量比','信号','评分','范围','数据']
+        names=['合约','市场','24h 榜','涨跌 %','收盘价','RSI 14','量比','信号','评分','范围','数据']
         self.table=ttk.Treeview(tablebox,columns=names,show='headings',height=7)
-        for n,w in zip(names,[160,70,110,70,70,70,70,85,105]):
+        for n,w in zip(names,[128,50,65,75,93,66,60,60,60,75,82]):
             self.table.heading(n,text=n)
             self.table.column(n,width=w,minwidth=45,anchor='center')
         scroll=ttk.Scrollbar(tablebox,command=self.table.yview)
@@ -286,6 +298,7 @@ class App:
         controls.master.reflow();logs.master.reflow()
         root.update_idletasks()
         self.restore()
+        threading.Thread(target=shortcut.install,args=(BASE,),daemon=True).start()
         self.changed()
         self.tick()
     def make_trade_view(self,parent,style):
@@ -453,7 +466,7 @@ class App:
     def remember(self):
         values=dict(mode=self.mode.get(),margin=self.margin.current(),lev=self.lev.get(),
                     count=self.count.current(),kind=self.kind.current(),slots=self.slots.current(),
-                    only=self.only.get())
+                    only=self.only.get(),rule=vars(self.rule))
         for key in ('target','daily','budget','losslimit'):
             text=getattr(self,key).get().strip()
             if text and (not text.isascii() or not all(c in '0123456789.eE+-' for c in text)):
@@ -477,6 +490,8 @@ class App:
                 w=getattr(self,name)
                 w.delete(0,'end')
                 w.insert(0,v[name])
+            self.rule=strategies.Rule(**v.get('rule',{}))
+            self.rulebtn.config(text=strategies.NAMES[self.rule.style])
             self.lev.set(v['lev'])
             self.only.set(bool(v.get('only')))
             self.mode.set(v['mode'])
@@ -503,7 +518,7 @@ class App:
     def config(self):
         return pulse.Settings(['ISOLATED','CROSSED'][self.margin.current()],self.lev.get()%126,
              ['auto','pct','usdt'][self.kind.current()],float(self.target.get().strip() or 0) if self.kind.current() else 0,
-             float(self.daily.get().strip() or 0),int(self.slots.get()),float(self.budget.get()),float(self.losslimit.get()))
+             float(self.daily.get().strip() or 0),int(self.slots.get()),float(self.budget.get()),float(self.losslimit.get()),self.rule)
     def inquiry(self):
         if self.worker or self.querying or self.installing:return
         mode=MODES[self.mode.get()]
@@ -555,7 +570,7 @@ class App:
         keys=[None]*n
         if mode!='paper':
             if mode=='live':
-                hint=f"将自动交易 {n} 个真实账户，{self.margin.get()}，杠杆 {self.mult.get()}。每户最多 {cfg.slots} 仓，单笔预算 {cfg.budget} U，日预算 {cfg.day_limit} U。全仓可能损失共享余额。\n无法保证同时成交。仅限已授权账户，输入 LIVE-50 确认。"
+                hint=f"策略 {strategies.NAMES[cfg.rule.style]}，将自动交易 {n} 个真实账户，{self.margin.get()}，杠杆 {self.mult.get()}。每户最多 {cfg.slots} 仓，单笔预算 {cfg.budget} U，日预算 {cfg.day_limit} U。全仓可能损失共享余额。\n无法保证同时成交。仅限已授权账户，输入 LIVE-50 确认。"
                 if simpledialog.askstring('实盘确认',hint)!='LIVE-50':return
             for i in range(n):
                 title=f'{self.mode.get()}   ·   账户 {i+1} / {n}'
@@ -603,11 +618,15 @@ class App:
     def render(self):
         self.table.delete(*self.table.get_children())
         query=self.search.get().strip().upper()
-        for r in self.rows:
+        sign={'全部合约':0,'24h 涨榜':1,'24h 跌榜':-1}[self.board.get()]
+        rows=self.rows if not sign else sorted((r for r in self.rows if int(r.get('rank') or 0)*sign>0),key=lambda r:abs(int(r['rank'])))
+        for r in rows:
+            rank=int(r.get('rank') or 0)
+            label=(('涨' if rank>0 else '跌')+str(abs(rank))) if rank else '—'
             side=r.get('side','')
             if query not in r['symbol'].upper() or (self.only.get() and side not in ('1','-1')):continue
             def num(k):return format(float(r[k]),'.2f') if r.get(k) else '—'
-            self.table.insert('','end',values=(r['symbol'],r['market'],r.get('close') or '—',num('rsi14_1m'),num('volume_ratio'),{'1':'做多','-1':'做空','0':'观望'}.get(side,'—'),num('score'),'候选' if r['eligible']=='True' else '仅分析',r['status']),tags=(side,))
+            self.table.insert('','end',values=(r['symbol'],r['market'],label,num('change24'),r.get('close') or '—',num('rsi14_1m'),num('volume_ratio'),{'1':'做多','-1':'做空','0':'观望'}.get(side,'—'),num('score'),'候选' if r['eligible']=='True' else '仅分析',r['status']),tags=(side,))
     def refresh(self):
         mode=MODES[self.mode.get()]
         states=self.states()
@@ -623,7 +642,7 @@ class App:
             self.stamp=f.stat().st_mtime_ns
             self.metrics[3].set('%s / %s'%(sum(r['status']=='ok' for r in rows),len(rows)))
             self.metrics[4].set(str(sum(r['eligible']=='True' and r.get('side') in ('1','-1') for r in rows)))
-            self.note.set('最近快照   '+time.strftime('%m-%d %H:%M:%S',time.localtime(float(rows[0]['end_ms'])/1000)))
+            self.note.set(rows[0].get('strategy','上轮')+'   '+time.strftime('%H:%M:%S',time.localtime(float(rows[0]['end_ms'])/1000)))
             self.render()
     def tick(self):
         wake=BASE/'activate.flag'

@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk
 import queue,time,threading,math
-import pulse
+import pulse,livechart
 
 def load_chart(key):
     s,market,period,demo=key
@@ -54,14 +54,23 @@ class Chart:
         self.c.bind('<Configure>',lambda _:self.draw())
         self.c.bind('<Motion>',self.hover)
         self.c.bind('<Leave>',lambda _:self.hover())
-        self.timer=self.c.after(150,self.poll)
-        self.c.bind("<Destroy>",lambda _:self.c.after_cancel(self.timer))
+        self.stop=threading.Event()
+        self.active=None
+        self.gen=0
+        self.timer=self.c.after(40,self.poll)
+        self.c.bind("<Destroy>",self.close)
+
+    def close(self,event=None):
+        self.stop.set()
+        self.c.after_cancel(self.timer)
 
     def request(self):
         s=self.symbol.get().strip().upper()
         self.symbol.set(s)
         key=(s,self.market.get(),self.period.get(),self.ui.mode.get()=='币安测试网')
         if key!=self.key:
+            self.stop.set()
+            self.active=None
             self.key=key
             self.rows=[]
             self.draw()
@@ -69,27 +78,67 @@ class Chart:
         self.due=0
 
     def poll(self):
+        key=self.key if self.ui.tab=='K 线' else None
+        now=time.monotonic()
+        if key!=self.active:
+            self.stop.set()
+            self.active=key
+            self.gen+=1
+            self.due=self.last=self.event=0
+            self.pending=queue.Queue(80)
+            self.stop=threading.Event()
+            if key:
+                self.rows=[]
+                self.draw()
+                self.status.set('连接中…')
+                threading.Thread(target=livechart.stream,args=(key,self.stop,self.pending),daemon=True).start()
+        dirty=False
         if not self.q.empty():
-            key,rows,error=self.q.get()
+            gen,rows,offset=self.q.get()
             self.busy=False
-            if key==self.key:
-                self.due=time.monotonic()+(30 if error else 3)
-                if error:
-                    self.rows=[]
-                    self.draw()
-                    self.status.set('刷新失败 · 请检查合约、市场及网络')
-                else:
+            if gen==self.gen and key:
+                self.due=now+(10 if not rows else 3)
+                if not rows:self.status.set('行情不可用 · 正在重试')
+                elif now-self.last>3 or not self.rows:
                     self.rows=rows
-                    self.draw()
-                    src='测试网' if key[3] and key[1]=='UM' else '主网'
-                    self.status.set(src+' '+time.strftime('%H:%M:%S')+' · 末根可能未收盘')
-        if self.ui.tab=='K 线' and self.key and not self.busy and time.monotonic()>=self.due:
-            self.busy=True
-            def worker(key):
-                try:self.q.put((key,load_chart(key),False))
-                except Exception:self.q.put((key,None,True))
-            threading.Thread(target=worker,args=(self.key,),daemon=True).start()
-        self.timer=self.c.after(150,self.poll)
+                    self.offset=offset
+                    dirty=True
+                    self.status.set(('测试网' if key[3] and key[1]=='UM' else '主网')+' · 快照 '+time.strftime('%H:%M:%S')+' · 末根可能未收盘')
+        if key:
+            while self.rows and not self.pending.empty():
+                row,event,closed=self.pending.get()
+                if event<=self.event or row[0]<self.rows[-1][0]:continue
+                if not livechart.merge(self.rows,row):
+                    self.rows=[]
+                    self.last=self.due=0
+                    self.status.set('检测到断档 · 正在补齐')
+                    dirty=True
+                    break
+                self.event=event
+                self.last=now
+                lag=time.time()*1000+self.offset-event
+                estimate=('约 %.0f ms'%lag) if lag>=0 else '时钟偏差'
+                self.status.set('推送  ·  '+estimate+('  ·  已收盘' if closed else '  ·  形成中'))
+                dirty=True
+            if self.last and now-self.last>3:
+                self.last=0
+                self.status.set('推送停顿 · 正在刷新快照')
+            if not self.busy and not self.last and now>=self.due:
+                self.busy=True
+                def worker(gen,selected):
+                    off=getattr(self,'offset',0)
+                    try:
+                        if not hasattr(self,'offset'):
+                            api=pulse.API('paper')
+                            before=time.time()*1000
+                            stamp=api.call('time')['serverTime']
+                            off=stamp-(before+time.time()*1000)/2
+                    except Exception:pass
+                    try:self.q.put((gen,load_chart(selected),off))
+                    except Exception:self.q.put((gen,[],off))
+                threading.Thread(target=worker,args=(self.gen,key),daemon=True).start()
+        if dirty:self.draw()
+        self.timer=self.c.after(40,self.poll)
 
     def draw(self):
         c=self.c

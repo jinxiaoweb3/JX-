@@ -38,7 +38,7 @@ class API:
         query=urllib.parse.urlencode(kw)
         if signed:
             query+='&signature='+hmac.new(self.secret,query.encode(),hashlib.sha256).hexdigest()
-        url=self.base+'/fapi/'+(path if '/' in path else 'v1/'+path)
+        url=self.base+'/fapi/'+(path if path.startswith(('v1/', 'v2/', 'v3/')) else 'v1/'+path)
         if coin:
             if signed: raise Halt('币本位只读')
             url='https://dapi.binance.com/dapi/v1/'+path
@@ -103,24 +103,20 @@ def eligible(group,m):
     return (group=='UM' and m['quoteAsset']==m['marginAsset']=='USDT'
             and m['contractType'] in ('PERPETUAL','TRADIFI_PERPETUAL'))
 
-def metrics(one,five,quarter):
+import strategies as strat
+
+def metrics(one,five,quarter,rule=strat.Rule(),rank=0,pct=0):
     closes=[[r[4] for r in a] for a in (one,five,quarter)]
     a,b,c=closes
     fast,b9,b21,c9,c21=ema(a,9),ema(b,9),ema(b,21),ema(c,9),ema(c,21)
-    delta=[y-x for x,y in zip(a[-15:-1],a[-14:])]
-    rsi=100*sum(max(0,x) for x in delta)/(sum(map(abs,delta)) or 1) if any(delta) else 50
+    rsi=strat.rsi(a)
     vol=sum(x[5] for x in one[-21:-1])
     ratio=20*one[-1][5]/vol if vol else 0
     atr=sum(max(x[2]-x[3],abs(x[2]-p[4]),abs(x[3]-p[4]))
             for p,x in zip(five[-15:-1],five[-14:]))/14
     gap=max(.006,1.25*atr/a[-1])
     score=min(ratio,5)+100*(abs(b9/b21-1)+abs(c9/c21-1))
-    side=0
-    for d in (1,-1):
-        if (ratio>=1.3 and gap<=.025 and abs(a[-1]/fast-1)<=.015
-            and d*c[-1]>d*c9>d*c21 and d*b[-1]>d*b9>d*b21
-            and d*a[-1]>max(d*x[2 if d==1 else 3] for x in one[-6:-1])):
-            side=d
+    side=strat.decide(rule,rank,pct,one,fast,ema(a[:-1],9),(b[-1],b9,b21),(c[-1],c9,c21),ratio,gap)
     return dict(close=a[-1],ema9_1m=fast,rsi14_1m=rsi,volume_ratio=ratio,
                 ema9_5m=b9,ema21_5m=b21,atr14_5m=atr,ema9_15m=c9,ema21_15m=c21,
                 score=score,side=side,gap=gap)
@@ -256,6 +252,8 @@ class Scanner:
         self.times=deque()
         self.lock=threading.Lock()
         self.stop=threading.Event()
+        self.rule=strat.Rule()
+        self.ranks={}
         self.short={}
         self.feed=CandleFeed(self.stop)
         self.wake=threading.Event()
@@ -290,7 +288,9 @@ class Scanner:
             longer=[extend(old,one,n,end) or self.fetch(g,s,n,end)
                     for old,n in zip(self.cache.get(key,(None,None)),(5,15))]
             self.cache[key]=longer
-            row.update(metrics(one,*longer))
+            rank,pct=self.ranks.get(s,(0,0)) if row['eligible'] else (0,0)
+            row.update(rank=rank,change24=pct if rank else '',strategy=strat.NAMES[self.rule.style])
+            row.update(metrics(one,*longer,self.rule,rank,pct))
             if one[-1][5]<=0: row['side']=0
         except Halt:
             self.stop.set()
@@ -299,12 +299,26 @@ class Scanner:
             row['status']=str(e) if isinstance(e,(Reject,ValueError)) else type(e).__name__
             if not row['status']: row['status']='invalid'
         return row
+    def refresh_board(self,jobs,quotes):
+        self.ranks={}
+        symbols={s for g,s,m,_ in jobs if eligible(g,m)}
+        if symbols:
+            try:
+                data=quotes.result()
+                self.ranks=strat.board(data,symbols,self.api.now())
+            except Halt:raise
+            except Exception:pass
+        if not self.ranks and self.rule.style:
+            logging.warning('24h 榜单无有效数据，本轮信号停用')
     def cycle(self,end):
         jobs=[]
         if self.stop.is_set(): return
-        for g in ('UM','CM'):
-            info=self.api.call('exchangeInfo',coin=g=='CM')
-            jobs.extend((g,s,m,end) for s,m in universe(info).items())
+        with ThreadPoolExecutor(max_workers=3) as meta:
+            quotes=meta.submit(self.api.call,'v1/ticker/24hr')
+            markets={g:meta.submit(self.api.call,'exchangeInfo',coin=g=='CM') for g in ('UM','CM')}
+            for g,future in markets.items():
+                jobs.extend((g,s,m,end) for s,m in universe(future.result()).items())
+            self.refresh_board(jobs,quotes)
         if getattr(self,'streaming',False):
             self.feed.subscribe({s for g,s,m,t in jobs})
         if not self.cache:logging.info("正在扫描 %d 个合约，首次加载需要几分钟",len(jobs))
@@ -336,9 +350,9 @@ class Scanner:
         if ok<len(rows)*.90:
             logging.warning('未开仓 · 有效数据不足 90%%（%d/%d），检查网络或合约休市情况',ok,len(rows))
             picks=[]
-        elif self.api.mode=='paper' and self.api.now()-end>=55000:
+        elif self.api.mode=='paper' and not self.rule.style and self.api.now()-end>=55000:
             end,picks=self.recheck(rows,jobs)
-        if not picks and ok>=len(rows)*.90:logging.info('未开仓 · 暂无同时满足趋势、放量和突破的合约')
+        if not picks and ok>=len(rows)*.90:logging.info('未开仓 · 暂无符合所选策略的合约')
         self.result=(end,picks)
         self.wake.set()
     def recheck(self,rows,jobs):
@@ -568,6 +582,7 @@ class Settings:
     slots:int=1
     budget:float=.25
     day_limit:float=1.
+    rule:strat.Rule=strat.Rule()
     def __post_init__(self):
         if type(self.slots)!=int or not 1<=self.slots<=10:raise ValueError('持仓上限应为 1 至 10')
         if not (0<self.budget<=self.day_limit and math.isfinite(self.day_limit)):raise ValueError('需满足 0 < 单笔风险 ≤ 每日亏损预算')
@@ -691,6 +706,8 @@ def run(mode,keys=None,stop=None,cfg=None,report=None,session=None):
             team.append(m)
         if report:report([m.file for m in team])
         scanner=Scanner(team[0])
+        scanner.rule=(cfg or Settings()).rule
+        logging.info('本次策略 · %s',strat.NAMES[scanner.rule.style])
         scanner.session=session or Session()
         prices=threading.Thread(target=scanner.session.prices_loop,args=(team[0],scanner.stop),daemon=True)
         prices.start()
