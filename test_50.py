@@ -69,6 +69,8 @@ class StudyTests(unittest.TestCase):
     @unittest.skipUnless(os.name=='nt' or os.getenv('DISPLAY'),'requires desktop')
     def test_window(self):
         import tkinter as tk,insightui
+        import gc
+        self.addCleanup(gc.collect)
         from tkinter import ttk
         root=tk.Tk()
         self.addCleanup(root.destroy)
@@ -87,6 +89,8 @@ class WideCoverage(unittest.TestCase):
         self.assertIn('币圈',params['query'])
         self.assertNotIn('from:',params['query'])
         self.assertLessEqual(len(params['query']),512)
+        i.get_x('key',[],['A'*18+'USDT']*12)
+        self.assertLessEqual(len(api.call_args.args[2]['query']),512)
         i.get_x('key',['alpha'])
         self.assertNotIn('币圈',api.call_args.args[2]['query'])
     def test_neutral(self):

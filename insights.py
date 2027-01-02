@@ -62,6 +62,8 @@ def get_x(key,names,symbols=(),offset=0):
         for j in range(min(12,len(symbols))):
             code=symbols[(offset+j)%len(symbols)]
             if re.fullmatch('[A-Z0-9]{2,18}USDT',code):terms+=' OR '+code
+    while len('('+terms+') -is:retweet')>512:
+        terms=terms.split(' OR ',1)[1]
     q='('+terms+') -is:retweet'
     result=api('X',key,{'query':q,'tweet.fields':'created_at,author_id','max_results':100})
     if result.get('errors') and not result.get('data'):raise ValueError('X 查询失败，请核对用户名和权限')
@@ -105,7 +107,7 @@ def extract(x,now,bases):
     codes.update(code for term,code in ALIASES.items() if not term.isascii() and term in upper)
     symbols=sorted(c+'USDT' for c in codes)
     topic=next((k for k,v in TOPICS.items() if re.search(v,upper,re.I)),'行情' if codes else '综合')
-    blocked=re.search(r'别做|不做|不看|不开|不建议|不要|不能|否认|平仓|平多|平空|止损出局|若是|假如|如果|[?？]|\b(?:not|avoid|close|exit|if|never|no|don.t)\b',upper,re.ASCII|re.I)
+    blocked=re.search(r'别做|不敢|不要|不宜|不再|不应|不想|不会|不做|不看|不开|不建议|不能|否认|平仓|平多|平空|止损出局|若是|假如|如果|[?？]|\b(?:not|avoid|close|exit|if|never|no|don.t)\b',upper,re.ASCII|re.I)
     up=bool(re.search(r'做多|开多|看多|看涨|加多|多单入场|\b(?:LONG|BULLISH)\b',upper,re.ASCII))
     dn=bool(re.search(r'做空|开空|看空|看跌|加空|空单入场|\b(?:SHORT|BEARISH)\b',upper,re.ASCII))
     d=0 if blocked or len(symbols)!=1 or up==dn else (1 if up else -1)
