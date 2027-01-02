@@ -428,6 +428,12 @@ class Scanner:
             if one[-1][5]<=0: row['side']=0
             elif row['eligible'] and hasattr(self,'session'):
                 self.session.signals[s]=row
+                study=getattr(self.session,'study',None)
+                if study is not None and self.api.mode=='paper':
+                    try:study.observe(s,one,end)
+                    except Exception:
+                        if study.strict:raise
+                        study.status="写入失败，请检查本地数据库"
                 if self.rule.news:
                     vote=self.session.news.vote(s,self.api.now()/1000)
                     row['news']={None:'缺数据',0:'中性',1:'利多',-1:'利空',2:'冲突'}[vote]
@@ -458,6 +464,10 @@ class Scanner:
         if not self.ranks and self.rule.style:
             logging.warning('24h 榜单无有效数据，本轮信号停用')
     def screen(self,end,choices):
+        study=getattr(getattr(self,'session',None),'study',None)
+        if study and study.strict:
+            if self.api.mode!='paper' or not self.ai:return []
+            choices=[(row,meta) for row,meta in choices if study.decision(row['symbol'],row['side'],self.api.now()/1000)[0]]
         if not self.ai:return choices
         selected=[]
         for row,meta in choices[:5]:
@@ -603,6 +613,10 @@ def choose(api,budget,result,cfg=None):
             reasons['行情已超过55秒']+=1
             break
         s=row['symbol']
+        study=getattr(getattr(api,'session',None),'study',None)
+        if study and study.strict and (api.mode!='paper' or not cfg or not cfg.ai or not study.decision(s,row['side'],api.now()/1000)[0]):
+            reasons['帖子未确认']+=1
+            continue
         if cfg and (cfg.rule.oi or cfg.rule.news):
             vote=api.session.news.vote(s,api.now()/1000) if cfg.rule.news else None
             if not strat.confirmed(cfg.rule,row['side'],row.get('oi_value'),vote):
@@ -989,6 +1003,10 @@ def send(m,p):
     logging.info('账户 %d 已开 %s %s %s %sx | 止盈 %s 止损 %s',m.num,p['symbol'],'多' if p['d']==1 else '空',p['margin'],p['lev'],p['tp'],p['sl'])
 
 def execute(pool,team,proto,cfg,cancel):
+    study=getattr(getattr(team[0],'session',None),'study',None)
+    if study and study.strict:
+        if not cfg.ai or any(m.mode!='paper' for m in team):return
+        if not study.decision(proto['symbol'],proto['d'],team[0].now()/1000)[0]:return
     orders={m:dict(proto,tag='jx'+uuid.uuid4().hex[:18]) for m in team}
     if any((getattr(m,"mode","live") not in ("paper","demo") and len(holdings(m.st))>=cfg.slots) or any(x['symbol']==proto['symbol'] for x in holdings(m.st)) for m in team):return
     if any('start' in m.st and not ready(m.st,cfg,m.mode) for m in team):return
