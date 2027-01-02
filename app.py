@@ -3,7 +3,7 @@ import os,sys,logging,threading,csv,json,queue,time
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,messagebox,simpledialog
-import bulletin,alerts,desktools,quotes
+import bulletin,alerts,desktools,quotes,insightui,hashlib
 import pulse,updater,candles,shortcut,ruleui,strategies
 
 BASE=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'Pulse50Group'
@@ -144,7 +144,7 @@ class App:
             icon=Path(sys.executable if getattr(sys,'frozen',False) else __file__).parent/'JX.ico'
             try:root.iconbitmap(default=str(icon));root.iconbitmap(str(icon))
             except tk.TclError:pass
-        root.title('JX 自动交易机器人 V4.6.1 正式版   |   币安合约全市场扫描')
+        root.title('JX 自动交易机器人 V5.0.1 正式版   |   币安合约全市场扫描')
         root.configure(bg=BG)
         root.geometry('1160x800')
         root.minsize(995,680)
@@ -377,6 +377,8 @@ class App:
             button=Pill(bar,title,lambda t=title:self.switch(t),paint('#26374d'),TEXT)
             button.pack(side='left',padx=(0,7))
             self.nav[title]=button
+        self.study_path=BASE/('study-'+hashlib.sha256(bulletin.badge.encode()).hexdigest()[:20]+'.sqlite')
+        desktools.btn(bar,'问 AI · 自动学习',lambda:insightui.panel(self))
         self.scantext=tk.StringVar(value='等待启动')
         tk.Label(bar,textvariable=self.scantext,bg=BG,fg=MUTED,font=(FONT,9)).pack(side='right')
         self.track=tk.Canvas(bar,width=106,height=12,highlightthickness=0,bg=BG)
@@ -672,6 +674,8 @@ class App:
         try: cfg=self.config()
         except ValueError as exc:
             messagebox.showerror('检查风险与止盈参数','请输入有效数字。'+str(exc));return
+        if getattr(getattr(self,'study',None),'strict',False) and (mode!='paper' or not cfg.ai):
+            return messagebox.showerror('严格确认','仅限本地模拟并启用 AI 确认。请在「问 AI · 自动学习」中核查配置。')
         if cfg.ai and mode!='paper':
             messagebox.showerror('AI 仅供模拟','请切换到本地模拟，或在策略窗口关闭 AI 确认。')
             return
@@ -698,6 +702,7 @@ class App:
         for w,_ in self.settings:w.config(state='disabled')
         self.snapshot=[]
         self.session=pulse.Session()
+        if mode=='paper':self.session.study=getattr(self,'study',None)
         self.session.tiers.relay=bulletin.relay
         self.session.notice=self.channel.emit
         if mode=='paper':self.session.tier_keys=self.sources.get('币安')

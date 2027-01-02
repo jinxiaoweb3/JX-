@@ -1,4 +1,4 @@
-"""JX 4.6.1 stable. Device session stays in process memory."""
+"""JX 5.0.1 stable. Device session stays in process memory."""
 import re,base64,io,desktopnet,json,secrets,time,urllib.request,urllib.error,webbrowser
 import tkinter as tk
 from tkinter.scrolledtext import ScrolledText
@@ -65,7 +65,7 @@ def request(action,params):
         raise
 
 def show(app):
-    w=ui.dialog(app,'版本公告   ·   V4.6')
+    w=ui.dialog(app,'版本公告   ·   V5.0.1')
     w.geometry(f'{min(760,w.winfo_screenwidth()-50)}x{min(720,w.winfo_screenheight()-90)}')
     tools=ui.row(w)
     version=ui.ttk.Combobox(tools,state='readonly',width=13)
@@ -222,7 +222,7 @@ def compose(parent,current,on_saved):
     w.configure(bg=ui.BG,padx=18,pady=12)
     w.geometry(f'{min(700,w.winfo_screenwidth()-50)}x{min(610,w.winfo_screenheight()-95)}')
     ui.label(w,'发布到桌面和手机',ui.TEXT,15)
-    ui.label(w,'版本号如 4.6.1。同版本覆盖原文及配图，投票与评论保留。')
+    ui.label(w,'版本号如 5.0.1。同版本覆盖原文及配图，投票与评论保留。')
     name=ui.ttk.Entry(w,width=20)
     name.pack(anchor='w')
     name.insert(0,'4.6.1' if current=='4.6.0' else current)

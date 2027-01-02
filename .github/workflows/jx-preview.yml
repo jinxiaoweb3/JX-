@@ -1,7 +1,7 @@
-name: JX preview verification
+name: JX Windows verification
 on:
   push:
-    branches: [jx-4.6.1-desktop]
+    branches: [jx-verify-*]
 permissions:
   contents: read
 jobs:
