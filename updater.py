@@ -2,7 +2,7 @@
 from pathlib import Path
 import os,sys,json,re,urllib.request,urllib.error,urllib.parse,subprocess,zipfile,tempfile,shutil,threading
 NAME='JX 自动交易机器人'
-VERSION='5.0.1'
+VERSION='5.0.2'
 REPO='jinxiaoweb3/JX-'
 API='https://api.github.com/repos/'+REPO
 TAG=re.compile(r'v([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})')

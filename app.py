@@ -144,7 +144,7 @@ class App:
             icon=Path(sys.executable if getattr(sys,'frozen',False) else __file__).parent/'JX.ico'
             try:root.iconbitmap(default=str(icon));root.iconbitmap(str(icon))
             except tk.TclError:pass
-        root.title('JX 自动交易机器人 V5.0.1 正式版   |   币安合约全市场扫描')
+        root.title('JX 自动交易机器人 V5.0.2 正式版   |   币安合约全市场扫描')
         root.configure(bg=BG)
         root.geometry('1160x800')
         root.minsize(995,680)
@@ -550,6 +550,29 @@ class App:
                   stamp(r.get('opened')),stamp(r['closed']),price(r['entry']),price(r['exit']),r['q'],
                   f'{net:+.4f}' if net is not None else '待核对',r['reason']),tags=(shade(net),))
 
+    def strict_enabled(self):
+        return bool(getattr(getattr(self,'study',None),'strict',False))
+
+    def ai_enabled(self):
+        # The persistent AI preference is independent of this session's strict filter.
+        return self.ai.get() or self.strict_enabled()
+
+    def refresh_rule_label(self):
+        self.rulebtn.config(text=('AI · ' if self.ai_enabled() else '')+strategies.NAMES[self.rule.style])
+
+    def apply_strategy(self,rule,enabled):
+        if self.worker or self.installing:return False
+        if self.strict_enabled():
+            if not enabled:
+                self.study.strict=False
+                self.ai.set(False)
+                logging.info('已关闭 AI 和帖子严格确认，按普通策略运行。帖子统计不受影响。')
+        else:
+            self.ai.set(enabled)
+        self.rule=rule
+        self.refresh_rule_label()
+        return True
+
     def remember(self):
         values=dict(mode=self.mode.get(),margin=self.margin.current(),lev=self.lev.get(),
                     count=self.count.current(),kind=self.kind.current(),slots=self.slots.current(),
@@ -579,13 +602,12 @@ class App:
                 w.delete(0,'end')
                 w.insert(0,v[name])
             self.rule=strategies.Rule(**v.get('rule',{}))
-            self.rulebtn.config(text=strategies.NAMES[self.rule.style])
             self.lev.set(v['lev'])
             self.exitbox.current((0,15,30,60,120).index(v.get('exit_minutes',0)))
             self.only.set(bool(v.get('only')))
             self.early.set(v.get('early') is True)
             self.ai.set(v.get('ai') is True)
-            if self.ai.get():self.rulebtn.config(text='AI · '+strategies.NAMES[self.rule.style])
+            self.refresh_rule_label()
             if v.get('basis') in ('标记价','最新价'):self.basis.set(v['basis'])
             self.mode.set(v['mode'])
             logging.info('已恢复上次设置 · %s · 尚未启动',v['mode'])
@@ -615,7 +637,7 @@ class App:
         if fixed and not float(fixed)>0:raise ValueError('每仓保证金须大于零，留空自动')
         return pulse.Settings(['ISOLATED','CROSSED'][self.margin.current()],self.lev.get()%126,
              ['auto','pct','usdt'][self.kind.current()],float(self.target.get().strip() or 0) if self.kind.current() else 0,
-             float(self.daily.get().strip() or 0),int(self.slots.get()),float(self.budget.get()),float(self.losslimit.get()),self.rule,self.early.get(),(0,15,30,60,120)[self.exitbox.current()],float(fixed or 0),ai=self.ai.get())
+             float(self.daily.get().strip() or 0),int(self.slots.get()),float(self.budget.get()),float(self.losslimit.get()),self.rule,self.early.get(),(0,15,30,60,120)[self.exitbox.current()],float(fixed or 0),ai=self.ai_enabled())
     def auto_balance(self,mode):
         self.balance_rev+=1
         self.files=[];self.preview=[]
@@ -674,8 +696,8 @@ class App:
         try: cfg=self.config()
         except ValueError as exc:
             messagebox.showerror('检查风险与止盈参数','请输入有效数字。'+str(exc));return
-        if getattr(getattr(self,'study',None),'strict',False) and (mode!='paper' or not cfg.ai):
-            return messagebox.showerror('严格确认','仅限本地模拟并启用 AI 确认。请在「问 AI · 自动学习」中核查配置。')
+        if self.strict_enabled() and mode!='paper':
+            return messagebox.showerror('严格确认','帖子严格确认仅限本地模拟。请在策略中取消「AI 确认开单」并点击「应用方案」，同时关闭两项确认。')
         if cfg.ai and mode!='paper':
             messagebox.showerror('AI 仅供模拟','请切换到本地模拟，或在策略窗口关闭 AI 确认。')
             return

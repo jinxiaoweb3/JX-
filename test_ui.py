@@ -15,6 +15,23 @@ class UITest(unittest.TestCase):
         for w in [app.desktools.api(ui,'live'),app.desktools.hooks(ui),app.desktools.sources(ui),app.ruleui.edit(ui,app.BG,app.CARD,app.TEXT,app.GREEN,app.MUTED,app.FONT),app.desktools.help_page(ui),app.desktools.help_page(ui,True)]:
             win.update_idletasks()
             w.destroy()
+        ui.study_path=':memory:'
+        panel=app.insightui.panel(ui)
+        def children(widget):
+            for child in widget.winfo_children():
+                yield child
+                yield from children(child)
+        strict=next(c for c in children(panel) if isinstance(c,tk.Checkbutton) and '严格确认' in c.cget('text'))
+        strict.invoke()
+        self.assertTrue(ui.study.strict and ui.config().ai)
+        self.assertFalse(ui.ai.get())
+        panel.destroy()
+        editor=app.ruleui.edit(ui,app.BG,app.CARD,app.TEXT,app.GREEN,app.MUTED,app.FONT)
+        ai=next(c for c in children(editor) if isinstance(c,tk.Checkbutton) and 'AI 确认开单' in c.cget('text'))
+        ai.invoke()
+        next(c for c in children(editor) if getattr(c,'title',None)=='应用方案').invoke()
+        self.assertFalse(ui.study.strict or ui.config().ai)
+        ui.study.db.close()
         ui.pause()
         assert ui.pausefile.exists()
         ui.pause()

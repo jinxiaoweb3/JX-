@@ -35,7 +35,7 @@ class Release44(unittest.TestCase):
             with patch.object(bulletin.ui,'background',lambda w,b,fn,done:done(payload)):
                 w=bulletin.show(SimpleNamespace(root=root))
                 root.update_idletasks()
-                self.assertIn('V5.0.1',w.title())
+                self.assertIn('V5.0.2',w.title())
                 editor=next(b for f in w.winfo_children() for b in f.winfo_children() if isinstance(b,tk.Text) and b.cget('state')=='normal')
                 editor.insert('1.0','测试 👍')
                 self.assertIn('测试',editor.get('1.0','end'))

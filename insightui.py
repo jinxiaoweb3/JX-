@@ -3,7 +3,7 @@ import time,tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from tkinter.scrolledtext import ScrolledText
 import desktools as ui
-import insights,strategies
+import insights
 
 def area(parent,height):
     return ScrolledText(parent,font=(ui.FONT,10),height=height,width=68,relief='flat',wrap='char',
@@ -14,7 +14,7 @@ def panel(app):
         app.study=insights.Study(app.study_path)
     study=app.study
     if app.mode.get()=="本地模拟":app.session.study=study
-    w=ui.dialog(app,'JX 5.0.1   ·   量化研究助手')
+    w=ui.dialog(app,'JX 5.0.2   ·   量化研究助手')
     w.geometry(f'{min(810,w.winfo_screenwidth()-50)}x{min(710,w.winfo_screenheight()-90)}')
     book=ttk.Notebook(w)
     book.pack(fill='both',expand=True)
@@ -125,11 +125,7 @@ def panel(app):
             strict.set(study.strict)
             return messagebox.showinfo('仅限本地模拟','先停止机器人并切换至本地模拟，再更改筛选模式。',parent=w)
         study.strict=strict.get()
-        if study.strict:
-            study.previous_ai=app.ai.get()
-            app.ai.set(True)
-        else:app.ai.set(study.previous_ai)
-        app.rulebtn.config(text=('AI · ' if app.ai.get() else '')+strategies.NAMES[app.rule.style])
+        app.refresh_rule_label()
     tk.Checkbutton(feed,variable=strict,command=apply,text='严格确认 · K 线策略 + AI + 帖子同向，限本地模拟',bg=ui.BG,fg=ui.TEXT,selectcolor=ui.CARD).pack(anchor='w')
     ui.label(feed,'先运行本地模拟积累记录。勾选后需至少两位作者同向，每个来源该方向至少 10 个已验证样本，平滑命中率不低于 55%，且平均净变化为正。无确认时不开新仓。')
 
